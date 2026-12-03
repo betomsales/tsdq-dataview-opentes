@@ -1,0 +1,128 @@
+"""Pacotes de resultados TTESO. Nao extrai arquivos nem executa conteudo."""
+
+from dataclasses import dataclass, field
+from io import BytesIO
+import re
+import stat
+import zipfile
+import zlib
+
+from utils.mercado import ARQUIVOS
+
+
+MAX_COMPACTADO = 200 * 1024 * 1024
+MAX_EXPANDIDO = 256 * 1024 * 1024
+MAX_ARQUIVO = 128 * 1024 * 1024
+MAX_ENTRADAS = 512
+CENARIOS = {"baseline": "Baseline", "negociado": "Negociado"}
+ELETRICOS = {
+    f"{prefix}_{case}.{extension}": (label, extension)
+    for case, label in CENARIOS.items()
+    for prefix, extension in (("result", "csv"), ("topologia", "json"))
+}
+
+
+@dataclass
+class PacoteMercado:
+    comerciais: dict = field(default_factory=dict)
+    eletricos: dict = field(default_factory=dict)
+    avisos: list = field(default_factory=list)
+    inventario: list = field(default_factory=list)
+
+
+def _caminho(info):
+    raw = info.orig_filename
+    if "\x00" in raw:
+        raise ValueError("ZIP contém nome de arquivo com caractere nulo.")
+    name = raw.replace("\\", "/")
+    if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
+        raise ValueError(f"Caminho absoluto não permitido no ZIP: {raw}")
+    parts = name.rstrip("/").split("/")
+    if any(part in ("", ".", "..") or ":" in part for part in parts):
+        raise ValueError(f"Caminho inseguro ou ambíguo no ZIP: {raw}")
+    mode = stat.S_IFMT(info.external_attr >> 16)
+    if mode not in (0, stat.S_IFREG, stat.S_IFDIR):
+        raise ValueError(f"Links e arquivos especiais não são permitidos no ZIP: {raw}")
+    if info.flag_bits & 1:
+        raise ValueError("ZIP protegido por senha não é aceito.")
+    if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        raise ValueError("ZIP deve utilizar armazenamento sem compressão ou Deflate.")
+    return tuple(parts), info.is_dir() or name.endswith("/")
+
+
+def _ler_membro(archive, info):
+    result = BytesIO()
+    with archive.open(info) as stream:
+        while True:
+            chunk = stream.read(min(1024 * 1024, MAX_ARQUIVO + 1 - result.tell()))
+            if not chunk:
+                break
+            result.write(chunk)
+            if result.tell() > MAX_ARQUIVO:
+                raise ValueError("Arquivo excede o limite de tamanho descompactado.")
+    if result.tell() != info.file_size:
+        raise ValueError(f"Tamanho inconsistente no ZIP: {info.filename}")
+    return result.getvalue()
+
+
+def ler_pacote_mercado(content):
+    if len(content) > MAX_COMPACTADO:
+        raise ValueError("ZIP excede o limite de 200 MiB compactados.")
+    result = PacoteMercado()
+    try:
+        with zipfile.ZipFile(BytesIO(content)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ENTRADAS:
+                raise ValueError("ZIP excede o limite de 512 entradas.")
+            paths, recognized, roots = set(), [], set()
+            expanded, ignored = 0, 0
+            for info in entries:
+                parts, directory = _caminho(info)
+                path = "/".join(parts).casefold()
+                if path in paths:
+                    raise ValueError(f"Caminho duplicado ou ambíguo no ZIP: {info.filename}")
+                paths.add(path)
+                expanded += info.file_size
+                if info.file_size > MAX_ARQUIVO or expanded > MAX_EXPANDIDO:
+                    raise ValueError("ZIP excede os limites descompactados: 128 MiB por arquivo e 256 MiB no total.")
+                if directory:
+                    continue
+                name = parts[-1].casefold()
+                parent = parts[-2].casefold() if len(parts) >= 2 else ""
+                known = name in ARQUIVOS or name in ELETRICOS
+                expected = "mercado" if name in ARQUIVOS else "eletrico"
+                if known and parent != expected:
+                    raise ValueError(f"{info.filename}: local esperado {expected}/{name}.")
+                if known:
+                    roots.add(tuple(part.casefold() for part in parts[:-2]))
+                    recognized.append((info, name, parent))
+                else:
+                    ignored += 1
+            if len(roots) > 1:
+                raise ValueError("ZIP contém mais de uma pasta de resultados. Envie somente uma execução por pacote.")
+            if not recognized:
+                raise ValueError("Nenhum resultado reconhecido. O ZIP deve conter mercado/ e/ou eletrico/ com os nomes esperados.")
+            # Validate every member's metadata before decompressing any selected file.
+            for info, name, parent in recognized:
+                data = _ler_membro(archive, info)
+                if parent == "mercado":
+                    result.comerciais[name] = data
+                    role = "Comercial"
+                else:
+                    label, extension = ELETRICOS[name]
+                    result.eletricos.setdefault(label, {})[extension] = data
+                    role = label
+                result.inventario.append({"Arquivo": info.filename, "Uso": role, "Bytes": len(data)})
+            missing = [name for name in ARQUIVOS if name not in result.comerciais]
+            if missing:
+                result.avisos.append("Arquivos comerciais ausentes: " + ", ".join(missing) + ". As análises correspondentes permanecem indisponíveis.")
+            for label, pair in result.eletricos.items():
+                if set(pair) != {"csv", "json"}:
+                    result.avisos.append(f"{label}: par CSV/JSON incompleto no pacote.")
+            if not result.eletricos:
+                result.avisos.append("Pacote sem cenários elétricos; a comparação elétrica está indisponível.")
+            if ignored:
+                result.avisos.append(f"{ignored} arquivo(s) fora da entrada de mercado foram ignorados, incluindo eventuais dados de comunicação. Nenhum conteúdo adicional foi executado.")
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, RuntimeError, NotImplementedError, OSError, zlib.error) as error:
+        raise ValueError(f"Não foi possível ler o pacote ZIP: {error}") from error
+    return result

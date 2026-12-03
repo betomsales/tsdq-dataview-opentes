@@ -43,6 +43,16 @@ MODULES = (
         "page": "pages/2_Comunicação.py",
         "action": "Abrir comunicação",
     },
+    {
+        "key": "market",
+        "title": "Mercado Transativo",
+        "category": "CONTRATOS E FLEXIBILIDADE",
+        "description": "Consulte contratos de energia, flexibilidade e os resultados elétricos dos cenários.",
+        "details": "Bilateral e spot · Sinais locacionais · Cenários",
+        "icon": "chart-no-axes-combined.svg",
+        "page": "pages/4_Mercado_Transativo.py",
+        "action": "Abrir mercado transativo",
+    },
 )
 
 
@@ -187,7 +197,7 @@ def render_header() -> None:
                 </div>
                 <h1>ARGOS</h1>
                 <p class="argos-subtitle">Análise de resultados de co-simulação</p>
-                <p class="argos-description">Redes elétricas, qualidade da energia e comunicação.</p>
+                <p class="argos-description">Redes elétricas, qualidade da energia, comunicação e mercado transativo.</p>
                 <div class="argos-tags" aria-label="Contexto da aplicação">
                     <span class="argos-tag-primary">Redes elétricas inteligentes</span>
                     <span>OpenDSS</span>
@@ -207,7 +217,7 @@ def render_modules() -> None:
             '<span>Resultados sob diferentes perspectivas</span></div>',
             unsafe_allow_html=True,
         )
-        for column, module in zip(st.columns(3), MODULES):
+        for column, module in zip(st.columns(len(MODULES)), MODULES):
             with column, st.container(border=True, key=f"home_module_{module['key']}"):
                 st.markdown(
                     f"""

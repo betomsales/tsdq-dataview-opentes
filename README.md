@@ -1,6 +1,6 @@
 # ARGOS
 
-Interface para inspeção de resultados de co-simulação de redes elétricas, qualidade da energia e comunicação, desenvolvida no contexto do OpenTES pelo time de Qualidade de Energia (TSDQ) do Grupo de Redes Elétricas Inteligentes (GREI), da Universidade Federal do Ceará.
+Interface para inspeção de resultados de co-simulação de redes elétricas, qualidade da energia, comunicação e mercado transativo, desenvolvida no contexto do OpenTES pelo time de Qualidade de Energia (TSDQ) do Grupo de Redes Elétricas Inteligentes (GREI), da Universidade Federal do Ceará.
 
 <img src="assets/grei/logo-green.svg" alt="GREI - Grupo de Redes Elétricas Inteligentes" width="180">
 
@@ -19,6 +19,7 @@ A ARGOS relaciona a topologia da rede às medições fornecidas pelos simuladore
 | **Mapa de Rede** | Topologia JSON e resultados CSV vinculados por SHA-256, ou circuito OpenDSS em ZIP | Grafo em D3/JavaScript ou Agraph, seleção de barramentos e equipamentos, inspetor e diagnósticos. A análise elétrica contextual utiliza as medições do CSV ou dos monitores OpenDSS compatíveis; a reprodução de tensão no D3 e os cartões QEE dependem das variáveis disponíveis. |
 | **Análise Elétrica** | CSV ou tabela H5/HDF5 compatível | Seleção por tipo, elemento e variável; gráficos individuais e multissérie; distribuição das tensões; tabelas e cartões QEE quando há magnitude de tensão reconhecida. Não exige JSON. |
 | **Comunicação** | CSV `Tempo`, `Origem`, `Atributo`, `Valor`; metadados opcionais `config.json`, `links.json` e `posicoes.json` | Indicadores globais, comparações por receptor/remetente/tecnologia/camada, latência, payload, boxplot de jitter, entrega, mapa e tabelas. |
+| **Mercado Transativo** | Pacote de resultados ZIP ou arquivos avulsos: CSVs comerciais TTESO e pares CSV/JSON elétricos opcionais | Contratos bilateral/spot, compras/vendas, custos, DLMP, flexibilidade e comparação elétrica de baseline/negociado com SHA-256. Não executa o mercado ou o solver. |
 
 Os cartões de DRP e DRC apresentam os resultados por fase e separam as contribuições de subtensão e sobretensão. No Mapa de Rede, o vínculo com a topologia preserva a identificação dos barramentos, ramos e equipamentos associados. Na Análise Elétrica independente, a identificação se baseia nos cabeçalhos e no mapeamento, sem conferir a conexão física dos elementos.
 
@@ -195,6 +196,43 @@ Os metadados opcionais têm contratos próprios, diferentes do JSON elétrico: `
 
 O mapa só utiliza coordenadas fornecidas, mostra nós sem amostras em cinza e colore os demais pela latência média do recorte. Não há vínculo criptográfico entre esses metadados de comunicação e o CSV: o usuário deve fornecer arquivos da mesma execução, e as divergências de identificadores são diagnosticadas. A página não executa Docker, agentes, Mosaik ou OMNeT++. O processamento está em [utils/comunicacao.py](utils/comunicacao.py) e [utils/comunicacao_metadados.py](utils/comunicacao_metadados.py); as figuras ficam em [components/graficos_comunicacao.py](components/graficos_comunicacao.py).
 
+### Mercado Transativo: resultados TTESO
+
+Na página **Mercado Transativo**, a entrada padrão é **Pacote de resultados (.zip)**. O pacote contém as pastas abaixo, diretamente na raiz ou sob uma pasta externa, como `OpenTES_saidas_TSDQ/`:
+
+```text
+mercado/
+  market_series.csv
+  transactions.csv
+  dlmp.csv
+  flexibility.csv
+eletrico/
+  result_baseline.csv
+  topologia_baseline.json
+  result_negociado.csv
+  topologia_negociado.json
+comunicacao/                 # opcional; ignorada nesta página
+```
+
+Não é necessário que todos os arquivos estejam presentes: a ausência é informada e limita apenas as análises correspondentes. Os arquivos elétricos identificados alimentam automaticamente **Impacto Elétrico**, sem novos uploads. Um par incompleto ou com hash inválido não habilita aquele cenário. O ZIP não comprova que os CSVs comerciais pertençam a uma mesma execução; continuam valendo os diagnósticos de consistência e o vínculo SHA-256 individual dos pares elétricos. Este pacote não é o **Circuito OpenDSS (.zip)** do Mapa de Rede: não se compila ou executa seu conteúdo.
+
+O leitor usa `zipfile` e lê somente os resultados reconhecidos em memória, sem extração para disco. Os limites são 200 MiB compactados, 256 MiB descompactados no total declarado (incluindo arquivos ignorados), 128 MiB por arquivo e 512 entradas. São aceitos armazenamento sem compressão e Deflate. Caminhos absolutos, travessia de diretórios, links/arquivos especiais, senha, caminhos duplicados ou ambíguos e múltiplas pastas de resultados são rejeitados. Nomes conhecidos em pastas incorretas geram erro; arquivos adicionais, inclusive comunicação, não são interpretados e são contabilizados como ignorados. Há verificação de CRC ao ler os membros selecionados. Os metadados de todas as entradas são verificados antes dessa leitura. O cache de pacotes é limitado a duas entradas.
+
+A opção **Arquivos avulsos** preserva os uploads comerciais e elétricos separados. No campo comercial, envie um ou mais CSVs com os nomes `market_series.csv`, `transactions.csv`, `dlmp.csv` e `flexibility.csv`. Arquivos desconhecidos ou inválidos recebem erro individual; as análises com entradas válidas permanecem disponíveis. Os modos têm controles de análise separados por identidade da entrada: os arquivos elétricos avulsos não são usados no modo ZIP.
+
+Identificadores são preservados como texto. São rejeitados campos numéricos obrigatórios ausentes/não finitos, índices temporais negativos ou fracionários, fases diferentes de A/B/C e chaves duplicadas. Não há verificação criptográfica que vincule os CSVs comerciais a uma mesma execução; os diagnósticos cruzados não substituem essa garantia.
+
+- **Séries:** `node,t,bilateral_kw,spot_kw,spot_eur_mwh,bilateral_eur_mwh`. O índice `t` é convertido em horário pela duração configurada, padrão de 15 minutos, sem inventar uma data de calendário. Energia = soma das potências × duração em horas; custo = soma de potência × preço × duração / 1000. Compras e vendas são separadas pelo sinal das séries; o saldo spot não é volume bruto negociado. Somatórios dos gráficos de potência ficam ausentes nos instantes sem cobertura de todos os participantes selecionados, sem interpolação.
+- **Transações:** `node,market,energy_kwh,price_eur_mwh,cost_eur`, com `market` bilateral ou spot. São totais do período completo do arquivo: o filtro de horário não se aplica a eles. No spot, o preço de referência exportado não deve ser multiplicado pelo saldo diário para substituir a liquidação por intervalo.
+- **DLMP:** `node,t,spot_eur_mwh`, `fase` opcional, e uma única dupla de valoração: `dlmp_signal,adder_signal` ou `dlmp_eur_mwh,adder_eur_mwh`. A variante `_signal` é explicitamente não monetária. O mapa de calor e a curva seguem o recorte temporal; valores ausentes não são transformados em zero.
+- **Flexibilidade:** `node,energy_shifted_kwh,net_shift_kwh`, `fase` opcional e uma única variante: `value_signal,dlmp_mean_signal,dlmp_max_signal` ou `value_eur,dlmp_mean_eur,dlmp_max_eur`. Valores são acumulados e não recebem filtro de horário. Deslocamento absoluto não é energia economizada. Sinais não são apresentados como remuneração monetária.
+
+As abas **Visão Geral**, **Mercados e Participantes**, **Flexibilidade e Sinais** e **Impacto Elétrico** separam essas interpretações. As séries comerciais são por participante, sem repartição artificial entre fases. Os diagnósticos comparam cobertura, energias/custos recalculados e estatísticas locacionais; divergências mantêm os dados recalculados e exportados separados. Os custos representam contratos, não economia comprovada ou faturamento realizado. Não há gráficos de convergência sem histórico de rodadas.
+
+Em **Impacto Elétrico**, cada cenário exige seu próprio CSV e JSON com SHA-256 válido. A primeira coluna deve conter datas crescentes e únicas. São lidas tensões `DSS-*.Bus-*-V[123]_pu`, potências `DSS-*.Load-*-P_kw` e taps `DSS-*.RegControl-*-tap`. Séries são relacionadas por identificador e fase, nunca por posição da coluna. No contrato TTESO, `Load_*` representa demanda líquida e `Port_*` armazenamento (positivo carregando); isso não altera a classe do elemento no JSON. Baseline pode conter armazenamento ativo. A faixa operativa padrão de 0,97–1,03 pu é configurável e não substitui DRP/DRC. As contagens são amostras por barra/fase/instante, não eventos. Fases totalmente NaN são excluídas, zero real é preservado; conflitos de presença de fase com a topologia são rejeitados. Os controles elétricos têm período, barra e fases próprios. Coberturas diferentes entre cenários geram aviso.
+
+Os leitores e cálculos ficam em [utils/mercado.py](utils/mercado.py), [utils/mercado_eletrico.py](utils/mercado_eletrico.py) e [utils/mercado_zip.py](utils/mercado_zip.py), separados das rotinas elétricas e de comunicação existentes. A recepção está em [components/entrada_mercado.py](components/entrada_mercado.py), e a apresentação em [components/graficos_mercado.py](components/graficos_mercado.py) e [components/impacto_mercado.py](components/impacto_mercado.py). Não há dependência do pacote de otimização TTESO, Pyomo ou CPLEX.
+
 ## Interpretação das grandezas
 
 A rotina de cartões QEE exige ao menos uma magnitude de tensão reconhecida em pu, V ou kV no elemento de referência. Sem ela, retorna antes de apresentar os demais cartões, mesmo que existam colunas de corrente ou potência. No mapa, o inspetor usa o instante selecionado, enquanto os cartões de médias e indicadores usam as séries do período carregado.
@@ -256,7 +294,7 @@ uv run python scripts/recortar_csv_prodist.py --help
 
 | Caminho | Responsabilidade |
 | --- | --- |
-| [Home.py](Home.py) | Página inicial e navegação para os três módulos. |
+| [Home.py](Home.py) | Página inicial e navegação para os quatro módulos. |
 | [pages/](pages/) | Fluxos de entrada, controles e composição das páginas. |
 | [components/](components/) | Análise elétrica contextual, gráficos, cartões, tabelas e identidade visual. |
 | [modules/network/](modules/network/) | Leitura da topologia e do circuito, grafo em memória, vínculo das medições, seleção e renderizadores. |
