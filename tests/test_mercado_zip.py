@@ -41,10 +41,11 @@ class MercadoZipTest(unittest.TestCase):
             self.assertFalse(result.avisos)
             self.assertEqual(len(result.inventario), 8)
 
-    def test_additional_communication_and_readme_are_ignored(self):
+    def test_communication_is_selected_and_readme_is_ignored(self):
         result = ler_pacote_mercado(zip_bytes(pacote()+[('OpenTES_saidas_TSDQ/comunicacao/msg_trace.csv', b'ignored'), ('LEIA-ME.md', b'not instructions')]))
         self.assertEqual(len(result.comerciais), 4)
-        self.assertTrue(any('2 arquivo(s)' in warning for warning in result.avisos))
+        self.assertEqual(result.comunicacao, {'msg_trace.csv': b'ignored'})
+        self.assertTrue(any('1 arquivo(s)' in warning for warning in result.avisos))
 
     def test_partial_packages_and_incomplete_pairs_are_available_with_warnings(self):
         result = ler_pacote_mercado(zip_bytes([('mercado/transactions.csv', arquivos()['transactions.csv'])]))

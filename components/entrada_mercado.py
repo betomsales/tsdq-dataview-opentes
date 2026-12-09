@@ -25,12 +25,12 @@ def render_entrada_mercado():
         digest = hashlib.sha256()
         for name, content in files:
             digest.update(name.encode()); digest.update(content)
-        return files, None, "mercado_avulso_" + digest.hexdigest()[:12]
+        return files, None, None, "mercado_avulso_" + digest.hexdigest()[:12]
 
     uploaded = st.file_uploader("Pacote de resultados do mercado (ZIP)", type=["zip"], key="mercado_pacote_zip")
     if uploaded is None:
         st.info("Nenhum pacote de resultados carregado.")
-        return [], {}, "mercado_zip_vazio"
+        return [], {}, {}, "mercado_zip_vazio"
     content = uploaded.getvalue()
     identity = "mercado_zip_" + hashlib.sha256(content).hexdigest()[:12]
     try:
@@ -38,8 +38,8 @@ def render_entrada_mercado():
             package = carregar_pacote(content)
     except ValueError as error:
         st.error(str(error))
-        return [], {}, identity
-    st.caption(f"{len(package.comerciais)} tabela(s) comercial(is) · {len(package.eletricos)} cenário(s) elétrico(s) identificado(s)")
+        return [], {}, {}, identity
+    st.caption(f"{len(package.comerciais)} tabela(s) comercial(is) · {len(package.eletricos)} cenário(s) elétrico(s) · {len(package.comunicacao)} arquivo(s) de comunicação")
     incomplete = (len(package.comerciais) < len(ARQUIVOS) or not package.eletricos
                   or any(set(pair) != {"csv", "json"} for pair in package.eletricos.values()))
     with st.expander("Arquivos identificados no pacote", expanded=incomplete):
@@ -47,4 +47,4 @@ def render_entrada_mercado():
         for warning in package.avisos:
             st.warning(warning)
         st.caption("Os pares elétricos são verificados por SHA-256 em Impacto Elétrico. O ZIP não comprova que os CSVs comerciais pertençam à mesma execução.")
-    return list(package.comerciais.items()), package.eletricos, identity
+    return list(package.comerciais.items()), package.eletricos, package.comunicacao, identity

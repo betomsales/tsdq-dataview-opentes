@@ -20,6 +20,10 @@ ELETRICOS = {
     for case, label in CENARIOS.items()
     for prefix, extension in (("result", "csv"), ("topologia", "json"))
 }
+COMUNICACAO = {
+    "results_comunicacao.csv", "msg_trace.csv", "tscc_links.csv",
+    "config.json", "links.json", "posicoes.json",
+}
 
 
 @dataclass
@@ -28,6 +32,7 @@ class PacoteMercado:
     eletricos: dict = field(default_factory=dict)
     avisos: list = field(default_factory=list)
     inventario: list = field(default_factory=list)
+    comunicacao: dict = field(default_factory=dict)
 
 
 def _caminho(info):
@@ -87,10 +92,18 @@ def ler_pacote_mercado(content):
                     raise ValueError("ZIP excede os limites descompactados: 128 MiB por arquivo e 256 MiB no total.")
                 if directory:
                     continue
+                # Raw copies are not inputs, but still undergo all safety/size checks.
+                if "bruto" in {part.casefold() for part in parts[:-1]}:
+                    ignored += 1
+                    continue
                 name = parts[-1].casefold()
                 parent = parts[-2].casefold() if len(parts) >= 2 else ""
-                known = name in ARQUIVOS or name in ELETRICOS
-                expected = "mercado" if name in ARQUIVOS else "eletrico"
+                known = name in ARQUIVOS or name in ELETRICOS or name in COMUNICACAO
+                expected = "mercado" if name in ARQUIVOS else "eletrico" if name in ELETRICOS else "comunicacao"
+                # Generic metadata names outside comunicacao/ are not communication inputs.
+                if name in COMUNICACAO and parent != "comunicacao":
+                    ignored += 1
+                    continue
                 if known and parent != expected:
                     raise ValueError(f"{info.filename}: local esperado {expected}/{name}.")
                 if known:
@@ -101,13 +114,16 @@ def ler_pacote_mercado(content):
             if len(roots) > 1:
                 raise ValueError("ZIP contém mais de uma pasta de resultados. Envie somente uma execução por pacote.")
             if not recognized:
-                raise ValueError("Nenhum resultado reconhecido. O ZIP deve conter mercado/ e/ou eletrico/ com os nomes esperados.")
+                raise ValueError("Nenhum resultado reconhecido. O ZIP deve conter mercado/, eletrico/ ou comunicacao/ com os nomes esperados.")
             # Validate every member's metadata before decompressing any selected file.
             for info, name, parent in recognized:
                 data = _ler_membro(archive, info)
                 if parent == "mercado":
                     result.comerciais[name] = data
                     role = "Comercial"
+                elif parent == "comunicacao":
+                    result.comunicacao[name] = data
+                    role = "Comunicação"
                 else:
                     label, extension = ELETRICOS[name]
                     result.eletricos.setdefault(label, {})[extension] = data
@@ -122,7 +138,7 @@ def ler_pacote_mercado(content):
             if not result.eletricos:
                 result.avisos.append("Pacote sem cenários elétricos; a comparação elétrica está indisponível.")
             if ignored:
-                result.avisos.append(f"{ignored} arquivo(s) fora da entrada de mercado foram ignorados, incluindo eventuais dados de comunicação. Nenhum conteúdo adicional foi executado.")
+                result.avisos.append(f"{ignored} arquivo(s) fora dos caminhos de análise foram ignorados, incluindo eventuais cópias em bruto/. Nenhum conteúdo adicional foi executado.")
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, RuntimeError, NotImplementedError, OSError, zlib.error) as error:
         raise ValueError(f"Não foi possível ler o pacote ZIP: {error}") from error
     return result
