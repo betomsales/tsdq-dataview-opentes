@@ -7,6 +7,8 @@ from components.identidade import BASE_DIR, apply_brand_style, render_page_heade
 from components.entrada_mercado import render_entrada_mercado
 from components.impacto_mercado import render_impacto_mercado
 from components.comunicacao_mercado import render_comunicacao_mercado
+from components.figuras_mercado import render_figuras_mercado
+from components.sinais_mercado import render_multiplicador
 from components.graficos_mercado import (
     figura_custos, figura_dlmp, figura_energia, figura_flexibilidade, figura_potencias,
     figura_precos, figura_sinal_porta, mostrar_figura, rotulos_portas,
@@ -38,7 +40,7 @@ st.set_page_config(page_title="Mercado Transativo | ARGOS", page_icon=str(BASE_D
 apply_brand_style(workspace=True)
 render_page_header("Mercado Transativo", "RESULTADOS DA CO-SIMULAÇÃO", "Resultados comerciais, sinais locacionais, comportamento elétrico e comunicação.")
 
-files, electrical_files, communication_files, key = render_entrada_mercado()
+files, electrical_files, communication_files, key, figures = render_entrada_mercado()
 tables, errors = {}, []
 for original_name, content in files:
     name = original_name.lower()
@@ -83,7 +85,7 @@ if tables:
             st.warning(warning)
         st.dataframe(pd.DataFrame([{"Arquivo": name, "Registros": len(df), "Participantes": df.node.nunique()} for name, df in tables.items()]), hide_index=True, use_container_width=True)
 
-overview, markets, flexibility, electrical, communication = st.tabs(["Visão Geral", "Mercados e Participantes", "Flexibilidade e Sinais", "Impacto Elétrico", "Comunicação"])
+overview, markets, flexibility, electrical, communication, exported = st.tabs(["Visão Geral", "Mercados e Participantes", "Flexibilidade e Sinais", "Impacto Elétrico", "Comunicação", "Figuras da execução"])
 series = filtrar_mercado(tables["market_series.csv"], selected_nodes, period) if "market_series.csv" in tables else None
 transactions = filtrar_mercado(tables["transactions.csv"], selected_nodes) if "transactions.csv" in tables else None
 summary = resumo_contratos(series, minutes) if series is not None else transactions
@@ -143,6 +145,7 @@ with flexibility:
             labels = rotulos_portas(values)
             port = st.selectbox("Barra / fase locacional", sorted(labels.unique()), key=key+"porta")
             mostrar_figura(figura_sinal_porta(values[labels.eq(port)], minutes), "mercado_dlmp_curva")
+            render_multiplicador(values, minutes, key)
             with st.expander("Série locacional · recorte comercial"):
                 st.dataframe(values, hide_index=True, use_container_width=True)
         else:
@@ -173,3 +176,6 @@ with electrical:
 
 with communication:
     render_comunicacao_mercado(communication_files, key)
+
+with exported:
+    render_figuras_mercado(figures, key)

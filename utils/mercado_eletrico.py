@@ -111,3 +111,26 @@ def diagnosticar_comparacao(casos):
         return []
     sets = [set(case.tensoes[["Tempo", "node", "fase"]].itertuples(index=False, name=None)) for case in casos.values()]
     return [] if all(keys == sets[0] for keys in sets) else ["Os cenários têm cobertura diferente de barras, fases ou instantes. As contagens não têm a mesma base de comparação."]
+
+
+def compor_potencias(potencias, por_barra=True):
+    """Soma apenas grupos completos; nao substitui componente ausente por zero."""
+    keys = ["Cenário"] + (["node"] if por_barra else [])
+    records = []
+    selected = potencias[potencias.tipo.isin(["Demanda líquida", "Armazenamento"])
+                          & potencias.node.ne("Não vinculada")]
+    for group, data in selected.groupby(keys + ["tipo"]):
+        pivot = data.pivot(index="Tempo", columns="elemento", values="kW")
+        total = pivot.sum(axis=1, min_count=len(pivot.columns))
+        frame = total.rename("kW").reset_index()
+        for column, value in zip(keys + ["tipo"], group):
+            frame[column] = value
+        records.append(frame)
+    if not records:
+        return pd.DataFrame(columns=keys + ["Tempo", "Demanda líquida", "Armazenamento", "Total operacional"])
+    result = pd.concat(records).pivot(index=keys + ["Tempo"], columns="tipo", values="kW")
+    for column in ("Demanda líquida", "Armazenamento"):
+        if column not in result:
+            result[column] = np.nan
+    result["Total operacional"] = result[["Demanda líquida", "Armazenamento"]].sum(axis=1, min_count=2)
+    return result.reset_index()

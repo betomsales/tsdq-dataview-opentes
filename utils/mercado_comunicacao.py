@@ -12,6 +12,7 @@ from utils.comunicacao import (
     preparar_tabela_temporal, validar_resultados_comunicacao,
 )
 from utils.comunicacao_metadados import MetadadosComunicacao, ler_metadado
+from utils.analises_comunicacao_mercado import catalogar_mensagens
 
 
 SEGUNDOS = "Segundos"
@@ -46,6 +47,17 @@ def ler_tabela_comunicacao(content):
     return ler_resultados_comunicacao(BytesIO(content))
 
 
+def ler_adicionais_comunicacao(files):
+    extras, warnings = {}, []
+    for name in ("msg_trace.csv", "tscc_links.csv"):
+        if name in files:
+            try:
+                extras[name] = ler_tabela_comunicacao(files[name])
+            except (ValueError, UnicodeError) as error:
+                warnings.append(f"{name}: {error} Tabela adicional não aplicada.")
+    return extras, warnings
+
+
 @dataclass
 class ComunicacaoMercado:
     originais: pd.DataFrame
@@ -77,7 +89,7 @@ def preparar_comunicacao_mercado(files, referencia=SEGUNDOS, minutos=15):
             setattr(metadata, kind, ler_metadado(files[name], kind))
         except (ValueError, UnicodeError) as error:
             warnings.append(f"{name}: {error} Metadado não aplicado.")
-    messages = metadata.associar(messages)
+    messages = catalogar_mensagens(metadata.associar(messages))
     kpis = calcular_kpis(temporal, messages)
     warnings.extend(kpis["avisos"])
     warnings.extend(metadata.diagnosticar(temporal, messages))
@@ -85,11 +97,6 @@ def preparar_comunicacao_mercado(files, referencia=SEGUNDOS, minutos=15):
         warnings.append("Sem enlaces declarados em links.json; tecnologias não foram inferidas de nomes, barras ou tscc_links.csv.")
     if not metadata.posicoes:
         warnings.append("Sem coordenadas declaradas em posicoes.json; mapa de comunicação indisponível.")
-    extras = {}
-    for name in ("msg_trace.csv", "tscc_links.csv"):
-        if name in files:
-            try:
-                extras[name] = ler_tabela_comunicacao(files[name])
-            except (ValueError, UnicodeError) as error:
-                warnings.append(f"{name}: {error} Tabela adicional não aplicada.")
+    extras, extra_warnings = ler_adicionais_comunicacao(files)
+    warnings.extend(extra_warnings)
     return ComunicacaoMercado(raw, temporal, messages, kpis, metadata, list(dict.fromkeys(warnings)), extras)

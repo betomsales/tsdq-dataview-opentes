@@ -12,8 +12,10 @@ from utils.mercado import coluna_valor, rotulo_intervalo
 
 
 def layout_mercado(fig, title, ylabel="", height=380):
-    fig.update_layout(template="plotly_white", title={"text": title, "font": {"size": 16}},
-                      height=height, margin={"l": 35, "r": 20, "t": 65, "b": 90},
+    # Reserve a fixed header row for Plotly controls, including on touch screens.
+    fig.update_layout(template="plotly_white", title={"text": title, "font": {"size": 16},
+                      "y": 1 - 42/height, "yanchor": "top", "yref": "container"},
+                      height=height, margin={"l": 35, "r": 20, "t": 100, "b": 90},
                       colorway=CORES, yaxis_title=ylabel, legend={"orientation": "h", "y": -.26})
     return style_plotly_figure(fig)
 
@@ -89,6 +91,15 @@ def figura_sinal_porta(df, minutos):
     return eixo_intervalos(layout_mercado(fig, "Evolução locacional", unit), df.t, minutos)
 
 
+def figura_multiplicador(df, minutos):
+    data = df.assign(Porta=rotulos_portas(df)).pivot(index="Porta", columns="t", values="lambda_raw")
+    fig = go.Figure(go.Heatmap(z=data.to_numpy(), x=data.columns, y=data.index, zmid=0,
+                             colorscale=[[0, CORES[0]], [.5, "#FFFFFF"], [1, CORES[1]]],
+                             colorbar={"title": "λ"}, hoverongaps=False))
+    return eixo_intervalos(layout_mercado(fig, "Multiplicador bruto λ<br><sup>separado do DLMP</sup>", "Barra / fase",
+                                          max(380, min(900, len(data)*23+140))), data.columns, minutos)
+
+
 def figura_flexibilidade(df):
     fig = go.Figure()
     labels = rotulos_portas(df)
@@ -126,3 +137,31 @@ def figura_taps(df):
         fig.add_trace(go.Scatter(x=data.Tempo, y=data.tap, name=f"{scenario} · {regulator}", mode="lines",
                                  line={"color": regulators[regulator], "dash": TRACOS[scenario], "shape": "hv"}))
     return layout_mercado(fig, "Posição dos reguladores", "Tap")
+
+
+def figura_composicao_eletrica(df):
+    fig = go.Figure()
+    for column, color in (("Demanda líquida", POTENCIAS["Demanda líquida"]),
+                           ("Armazenamento", POTENCIAS["Armazenamento"]), ("Total operacional", "#22342D")):
+        if column in df and df[column].notna().any():
+            fig.add_trace(go.Scatter(x=df.Tempo, y=df[column], name=column, mode="lines",
+                                     connectgaps=False, line={"color": color}))
+    return layout_mercado(fig, "Composição da potência operacional", "Potência (kW)")
+
+
+def figura_perfil_rede(df, minimo, maximo):
+    fig = px.scatter(df.sort_values("node"), x="node", y="pu", color="fase", symbol="Cenário",
+                  color_discrete_map=FASES, symbol_map={"Baseline": "circle-open", "Negociado": "square"},
+                  labels={"node": "Barra", "pu": "Tensão (pu)", "fase": "Fase"})
+    fig.update_xaxes(type="category")
+    for value in (minimo, maximo):
+        fig.add_hline(y=value, line_dash="dash", line_color="#899396")
+    return layout_mercado(fig, "Perfil de tensão<br><sup>Instante selecionado</sup>", "Tensão (pu)")
+
+
+def figura_distribuicao_tensoes(df):
+    fig = px.histogram(df, x="pu", color="Cenário", nbins=40, barmode="overlay", opacity=.65,
+                       color_discrete_map={"Baseline": CORES[0], "Negociado": CORES[1]},
+                       labels={"pu": "Tensão (pu)"})
+    fig.update_xaxes(title="Tensão (pu)")
+    return layout_mercado(fig, "Distribuição de tensões<br><sup>Rede e período selecionados</sup>", "Amostras")

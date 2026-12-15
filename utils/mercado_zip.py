@@ -8,6 +8,7 @@ import zipfile
 import zlib
 
 from utils.mercado import ARQUIVOS
+from utils.mercado_figuras import validar_figura_png
 
 
 MAX_COMPACTADO = 200 * 1024 * 1024
@@ -33,6 +34,7 @@ class PacoteMercado:
     avisos: list = field(default_factory=list)
     inventario: list = field(default_factory=list)
     comunicacao: dict = field(default_factory=dict)
+    figuras: dict = field(default_factory=dict)
 
 
 def _caminho(info):
@@ -98,8 +100,9 @@ def ler_pacote_mercado(content):
                     continue
                 name = parts[-1].casefold()
                 parent = parts[-2].casefold() if len(parts) >= 2 else ""
-                known = name in ARQUIVOS or name in ELETRICOS or name in COMUNICACAO
-                expected = "mercado" if name in ARQUIVOS else "eletrico" if name in ELETRICOS else "comunicacao"
+                figure = parent == "figuras" and name.endswith(".png")
+                known = name in ARQUIVOS or name in ELETRICOS or name in COMUNICACAO or figure
+                expected = "figuras" if figure else "mercado" if name in ARQUIVOS else "eletrico" if name in ELETRICOS else "comunicacao"
                 # Generic metadata names outside comunicacao/ are not communication inputs.
                 if name in COMUNICACAO and parent != "comunicacao":
                     ignored += 1
@@ -118,7 +121,14 @@ def ler_pacote_mercado(content):
             # Validate every member's metadata before decompressing any selected file.
             for info, name, parent in recognized:
                 data = _ler_membro(archive, info)
-                if parent == "mercado":
+                if parent == "figuras":
+                    try:
+                        result.figuras[name] = validar_figura_png(data)
+                    except ValueError as error:
+                        result.avisos.append(f"{info.filename}: {error} Figura não aplicada.")
+                        continue
+                    role = "Figura exportada"
+                elif parent == "mercado":
                     result.comerciais[name] = data
                     role = "Comercial"
                 elif parent == "comunicacao":

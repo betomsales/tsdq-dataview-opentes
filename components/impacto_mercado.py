@@ -5,8 +5,9 @@ import streamlit as st
 
 from components.graficos_mercado import (
     figura_potencia_eletrica, figura_taps, figura_tensoes, mostrar_figura,
+    figura_composicao_eletrica, figura_perfil_rede, figura_distribuicao_tensoes,
 )
-from utils.mercado_eletrico import comparar_tensoes, diagnosticar_comparacao, ler_caso_eletrico, resumo_tensoes
+from utils.mercado_eletrico import comparar_tensoes, compor_potencias, diagnosticar_comparacao, ler_caso_eletrico, resumo_tensoes
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
@@ -65,6 +66,12 @@ def render_impacto_mercado(arquivos=None, contexto="mercado_avulso"):
     st.dataframe(resumo_tensoes(period, minimo, maximo), hide_index=True, use_container_width=True)
     st.caption("Contagens de amostras por barra, fase e instante; não representam eventos independentes. "
                "Fases inteiramente NaN não entram nas contagens. Zero real é mantido como medição.")
+    with st.expander("Distribuição e perfil de tensão da rede"):
+        mostrar_figura(figura_distribuicao_tensoes(period), contexto+"_hist_tensoes")
+        instant = st.select_slider("Instante do perfil de tensão", options=list(range(start, end+1)), value=start,
+                                    format_func=lambda i: pd.Timestamp(times[i]).strftime("%d/%m %H:%M"),
+                                    key=contexto+f"_perfil_{start}_{end}")
+        mostrar_figura(figura_perfil_rede(period[period.Tempo.eq(times[instant])], minimo, maximo), contexto+"_perfil")
     a, b = st.columns(2)
     node = a.selectbox("Barra elétrica", sorted(all_voltages.node.unique()), key=contexto+"_barra_eletrica")
     available = sorted(all_voltages[all_voltages.node.eq(node)].fase.unique())
@@ -79,7 +86,8 @@ def render_impacto_mercado(arquivos=None, contexto="mercado_avulso"):
     for name, case in cases.items():
         powers.append(case.potencias.assign(Cenário=name))
         taps.append(case.taps.assign(Cenário=name))
-    p = pd.concat(powers, ignore_index=True)
+    all_powers = pd.concat(powers, ignore_index=True)
+    p = all_powers
     p = p[p.node.eq(node) & p.Tempo.between(times[start], times[end])]
     st.caption("Potências totais da barra, somando as portas disponíveis; a seleção de fases acima se aplica às curvas de tensão.")
     for column, kind in zip(st.columns(2), ("Demanda líquida", "Armazenamento")):
@@ -91,6 +99,21 @@ def render_impacto_mercado(arquivos=None, contexto="mercado_avulso"):
                 st.caption(f"{kind}: sem séries vinculadas à barra selecionada.")
     st.caption("Convenção TTESO: Load_* é demanda líquida (carga menos fotovoltaico); Port_* é armazenamento, "
                "positivo ao carregar e negativo ao descarregar. Esses nomes não alteram a classe OpenDSS do equipamento.")
+    with st.expander("Composição operacional · demanda e armazenamento"):
+        scenario = st.selectbox("Cenário da composição", list(cases), key=contexto+"_composicao_cenario")
+        scope = st.radio("Abrangência da composição", ["Barra selecionada", "Rede completa"], horizontal=True,
+                          key=contexto+"_composicao_escopo")
+        source = all_powers if scope == "Rede completa" else all_powers[all_powers.node.eq(node)]
+        composition = compor_potencias(source[source.Cenário.eq(scenario)], por_barra=False)
+        composition = composition[composition.Tempo.between(times[start], times[end])]
+        if not composition.empty:
+            mostrar_figura(figura_composicao_eletrica(composition), contexto+"_composicao")
+            st.dataframe(composition, hide_index=True, use_container_width=True)
+        else:
+            st.info("Sem demanda ou armazenamento vinculados para essa composição.")
+        st.caption("Séries operacionais do CSV: total = demanda líquida + armazenamento. Componente ausente não é substituído por zero. "
+                   "Não é a demanda prevista do planejamento; não separa geração fotovoltaica agregada, perdas ou carga bruta. "
+                   "Na rede completa, entram somente elementos vinculados às barras.")
     with st.expander("Reguladores e séries elétricas"):
         data = pd.concat(taps, ignore_index=True)
         data = data[data.Tempo.between(times[start], times[end])]

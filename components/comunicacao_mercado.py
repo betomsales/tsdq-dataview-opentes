@@ -9,8 +9,9 @@ from components.graficos_comunicacao import (
     criar_payload, render_cards_comunicacao, render_figura,
 )
 from components.paleta_mercado import aplicar_cores_comunicacao, cores_categorias
+from components.analises_comunicacao_mercado import render_analises_mensagens, render_radio_rastreio
 from utils.comunicacao import tabela_comparativa
-from utils.mercado_comunicacao import INTERVALOS, SEGUNDOS, preparar_comunicacao_mercado
+from utils.mercado_comunicacao import INTERVALOS, SEGUNDOS, preparar_comunicacao_mercado, ler_adicionais_comunicacao
 from utils.mercado_zip import COMUNICACAO
 
 
@@ -38,6 +39,10 @@ def render_comunicacao_mercado(files, contexto):
         prefix += digest.hexdigest()[:12] + "_"
     if "results_comunicacao.csv" not in files:
         st.info("Sem results_comunicacao.csv disponível para a análise de comunicação.")
+        extras, warnings = ler_adicionais_comunicacao(files)
+        for warning in warnings:
+            st.warning(warning)
+        render_radio_rastreio(extras, prefix)
         return
 
     st.subheader("Comunicação da execução")
@@ -53,11 +58,15 @@ def render_comunicacao_mercado(files, contexto):
     if reference == "Não informada":
         st.warning("Referência temporal não informada. Gráficos temporais e filtro de período permanecem indisponíveis.")
     else:
-        st.caption("Mensagens agregadas em Tempo zero não permitem reconstruir horários individuais nem separar negociação e operação sem informação adicional.")
+        st.caption("Tempo é a referência de agregação. A etapa de negociação ou operação só é identificada quando declarada no JSON da mensagem.")
     try:
         data = carregar_comunicacao(files, INTERVALOS if reference == INTERVALOS else SEGUNDOS, minutes)
     except (ValueError, UnicodeError) as error:
         st.error(f"Não foi possível analisar a comunicação: {error}")
+        extras, warnings = ler_adicionais_comunicacao(files)
+        for warning in warnings:
+            st.warning(warning)
+        render_radio_rastreio(extras, prefix)
         return
 
     st.subheader("Indicadores globais da execução")
@@ -94,6 +103,14 @@ def render_comunicacao_mercado(files, contexto):
             groups["Camada declarada"] = "Camada"
         group_label = st.selectbox("Comparar comunicação por", list(groups), key=prefix+"grupo")
     filtered = messages[messages.NodeId.isin(nodes) & messages.Tecnologia.isin(chosen)]
+    a, b = st.columns(2)
+    with a:
+        stages = sorted(messages.Etapa.unique())
+        selected_stages = st.multiselect("Etapas declaradas", stages, default=stages, key=prefix+"etapas")
+    with b:
+        cycles = sorted(messages.Ciclo.unique())
+        selected_cycles = st.multiselect("Ciclos declarados", cycles, default=cycles, key=prefix+"ciclos")
+    filtered = filtered[filtered.Etapa.isin(selected_stages) & filtered.Ciclo.isin(selected_cycles)]
     times = sorted(data.temporal.Tempo.unique())
     if reference != "Não informada" and len(times) > 1:
         start, end = st.select_slider("Período da comunicação (s)", options=times,
@@ -124,6 +141,8 @@ def render_comunicacao_mercado(files, contexto):
                          hide_index=True, use_container_width=True)
     if data.metadados.posicoes:
         mostrar(criar_mapa(filtered, data.metadados, nodes), prefix+"mapa")
+    render_analises_mensagens(filtered, reference != "Não informada", prefix)
+    render_radio_rastreio(data.adicionais, prefix)
     with st.expander("Contadores e registros originais"):
         counters = data.temporal.groupby(["Origem", "NodeId"], as_index=False)[
             ["packets_sent", "packets_received", "packets_dropped", "packets_forwarded"]].max()

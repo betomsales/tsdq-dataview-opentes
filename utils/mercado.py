@@ -31,6 +31,8 @@ def ler_csv_mercado(content, nome):
         calibrated = ["dlmp_eur_mwh", "adder_eur_mwh"]
         signals = ["dlmp_signal", "adder_signal"]
         required += _variante(df, calibrated, signals)
+        if "lambda_raw" in df:
+            required.append("lambda_raw")
     if nome == "flexibility.csv":
         required += _variante(df, ["value_eur", "dlmp_mean_eur", "dlmp_max_eur"],
                              ["value_signal", "dlmp_mean_signal", "dlmp_max_signal"])

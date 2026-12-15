@@ -130,7 +130,7 @@ class MercadoComunicacaoPaginaTest(unittest.TestCase):
         app = self.app(zip_bytes(pacote_comunicacao()))
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
-        self.assertEqual(len(app.tabs), 5)
+        self.assertEqual(len(app.tabs), 6)
         self.assertEqual(app.tabs[4].label, "Comunicação")
         reference = next(r for r in app.radio if r.label == "Referência de Tempo")
         self.assertEqual(reference.value, "Não informada")
