@@ -17,6 +17,7 @@ from utils.mercado import (
     ARQUIVOS, coluna_valor, diagnosticar_mercado, filtrar_mercado, ler_csv_mercado,
     resumo_contratos, rotulo_intervalo,
 )
+from utils.mercado_tempo import indices_compativeis, ler_referencia_temporal
 
 
 @st.cache_data(show_spinner=False, max_entries=12)
@@ -40,7 +41,10 @@ st.set_page_config(page_title="Mercado Transativo | ARGOS", page_icon=str(BASE_D
 apply_brand_style(workspace=True)
 render_page_header("Mercado Transativo", "RESULTADOS DA CO-SIMULAÇÃO", "Resultados comerciais, sinais locacionais, comportamento elétrico e comunicação.")
 
-files, electrical_files, communication_files, key, figures = render_entrada_mercado()
+files, electrical_files, communication_files, key, figures, metadata_text = render_entrada_mercado()
+reference, time_warnings = ler_referencia_temporal(metadata_text)
+for warning in time_warnings:
+    st.warning(warning)
 tables, errors = {}, []
 for original_name, content in files:
     name = original_name.lower()
@@ -60,6 +64,11 @@ for error in errors:
 nodes = sorted({node for table in tables.values() for node in table.node})
 selected_nodes, period = nodes, None
 minutes = 15
+indices = sorted({int(t) for table in tables.values() if "t" in table for t in table.t})
+indices_ok = indices_compativeis(reference, indices)
+default_minutes = reference.minutos if reference.minutos is not None and indices_ok else 15
+if not indices_ok:
+    st.warning("Índices comerciais fora do horizonte declarado; o intervalo do pacote não será aplicado automaticamente nem os recortes vinculados.")
 if tables:
     a, b = st.columns([2, 1])
     with a:
@@ -67,8 +76,14 @@ if tables:
         if not all_nodes:
             selected_nodes = st.multiselect("Participantes", nodes, key=key+"participantes")
     with b:
-        minutes = st.number_input("Duração do intervalo (min)", min_value=1, max_value=1440, value=15, step=1, key=key+"duracao")
-    indices = sorted({int(t) for table in tables.values() if "t" in table for t in table.t})
+        if default_minutes % 1:
+            minutes = st.number_input("Duração do intervalo (min)", min_value=1/60, max_value=1440.,
+                                      value=default_minutes, step=1/60, format="%.6f", key=key+"duracao_fracionaria")
+        else:
+            minutes = st.number_input("Duração do intervalo (min)", min_value=1, max_value=1440,
+                                      value=int(default_minutes), step=1, key=key+"duracao")
+        if reference.passo_s is not None and indices_ok:
+            st.caption(f"Passo declarado no pacote: {reference.passo_s} s. A duração selecionada é usada nos cálculos comerciais.")
     if len(indices) > 1:
         period = st.select_slider("Período comercial", options=indices, value=(indices[0], indices[-1]),
                                   format_func=lambda t: rotulo_intervalo(t, minutes), key=key+"periodo")
@@ -80,7 +95,7 @@ if tables:
     with st.expander("Proveniência e diagnóstico", expanded=bool(errors)):
         st.caption("Resultados comerciais exportados, não faturamento realizado nem economia comprovada. "
                    "Os CSVs comerciais não possuem vínculo criptográfico entre si. "
-                   "Duração padrão TTESO: 15 minutos; não se atribui uma data de calendário ao índice t.")
+                   "O índice t é relativo à execução. O vínculo com datas elétricas é conferido em Impacto Elétrico.")
         for warning in diagnosticar_mercado(tables, minutes):
             st.warning(warning)
         st.dataframe(pd.DataFrame([{"Arquivo": name, "Registros": len(df), "Participantes": df.node.nunique()} for name, df in tables.items()]), hide_index=True, use_container_width=True)
@@ -172,10 +187,10 @@ with flexibility:
         st.info("Nenhum arquivo de DLMP ou flexibilidade disponível.")
 
 with electrical:
-    render_impacto_mercado(electrical_files, key)
+    render_impacto_mercado(electrical_files, key, reference, period if indices_ok else None, minutes)
 
 with communication:
-    render_comunicacao_mercado(communication_files, key)
+    render_comunicacao_mercado(communication_files, key, reference)
 
 with exported:
     render_figuras_mercado(figures, key)

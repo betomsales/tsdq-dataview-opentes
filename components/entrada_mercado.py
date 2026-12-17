@@ -25,12 +25,12 @@ def render_entrada_mercado():
         digest = hashlib.sha256()
         for name, content in files:
             digest.update(name.encode()); digest.update(content)
-        return files, None, None, "mercado_avulso_" + digest.hexdigest()[:12], {}
+        return files, None, None, "mercado_avulso_" + digest.hexdigest()[:12], {}, None
 
     uploaded = st.file_uploader("Pacote de resultados do mercado (ZIP)", type=["zip"], key="mercado_pacote_zip")
     if uploaded is None:
         st.info("Nenhum pacote de resultados carregado.")
-        return [], {}, {}, "mercado_zip_vazio", {}
+        return [], {}, {}, "mercado_zip_vazio", {}, None
     content = uploaded.getvalue()
     identity = "mercado_zip_" + hashlib.sha256(content).hexdigest()[:12]
     try:
@@ -38,7 +38,7 @@ def render_entrada_mercado():
             package = carregar_pacote(content)
     except ValueError as error:
         st.error(str(error))
-        return [], {}, {}, identity, {}
+        return [], {}, {}, identity, {}, None
     st.caption(f"{len(package.comerciais)} tabela(s) comercial(is) · {len(package.eletricos)} cenário(s) elétrico(s) · {len(package.comunicacao)} arquivo(s) de comunicação")
     incomplete = (len(package.comerciais) < len(ARQUIVOS) or not package.eletricos
                   or any(set(pair) != {"csv", "json"} for pair in package.eletricos.values()))
@@ -49,7 +49,8 @@ def render_entrada_mercado():
         st.caption("Os pares elétricos são verificados por SHA-256 em Impacto Elétrico. O ZIP não comprova que os CSVs comerciais pertençam à mesma execução.")
     if package.documentos:
         with st.expander("Documentação da execução"):
-            st.caption("Textos originais do pacote. Os metadados não alteram os controles de análise.")
+            st.caption("Textos originais do pacote. Somente as declarações temporais reconhecidas do JSON são usadas nos controles.")
             name = st.selectbox("Documento", sorted(package.documentos), key=identity+"_documento")
             st.code(package.documentos[name], language="json" if name.endswith(".json") else None)
-    return list(package.comerciais.items()), package.eletricos, package.comunicacao, identity, package.figuras
+    return (list(package.comerciais.items()), package.eletricos, package.comunicacao,
+            identity, package.figuras, package.documentos.get("metadados.json"))

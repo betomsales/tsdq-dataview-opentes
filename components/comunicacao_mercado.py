@@ -13,6 +13,7 @@ from components.analises_comunicacao_mercado import render_analises_mensagens, r
 from utils.comunicacao import tabela_comparativa
 from utils.mercado_comunicacao import INTERVALOS, SEGUNDOS, preparar_comunicacao_mercado, ler_adicionais_comunicacao
 from utils.mercado_zip import COMUNICACAO
+from utils.mercado_tempo import tempos_comunicacao_compativeis
 
 
 @st.cache_data(show_spinner=False, max_entries=2)
@@ -20,7 +21,7 @@ def carregar_comunicacao(files, referencia, minutos):
     return preparar_comunicacao_mercado(files, referencia, minutos)
 
 
-def render_comunicacao_mercado(files, contexto):
+def render_comunicacao_mercado(files, contexto, referencia=None):
     prefix = contexto + "_com_"
     if files is None:
         uploads = st.file_uploader("Resultados e metadados de comunicação", type=["csv", "json"],
@@ -48,8 +49,9 @@ def render_comunicacao_mercado(files, contexto):
     st.subheader("Comunicação da execução")
     st.caption("Dados do pacote, sem atribuição automática ao baseline ou ao negociado. "
                "Os filtros comerciais e elétricos não são aplicados à comunicação.")
+    declared_seconds = referencia is not None and referencia.comunicacao_segundos
     reference = st.radio("Referência de Tempo", ["Não informada", SEGUNDOS, INTERVALOS],
-                         horizontal=True, key=prefix+"referencia")
+                         index=1 if declared_seconds else 0, horizontal=True, key=prefix+"referencia")
     minutes = 15
     if reference == INTERVALOS:
         minutes = st.number_input("Duração do intervalo da comunicação (min)", min_value=1,
@@ -59,6 +61,8 @@ def render_comunicacao_mercado(files, contexto):
         st.warning("Referência temporal não informada. Gráficos temporais e filtro de período permanecem indisponíveis.")
     else:
         st.caption("Tempo é a referência de agregação. A etapa de negociação ou operação só é identificada quando declarada no JSON da mensagem.")
+        if declared_seconds and reference == SEGUNDOS:
+            st.caption("Unidade de Tempo (s) declarada no metadados.json; a seleção pode ser alterada.")
     try:
         data = carregar_comunicacao(files, INTERVALOS if reference == INTERVALOS else SEGUNDOS, minutes)
     except (ValueError, UnicodeError) as error:
@@ -68,6 +72,14 @@ def render_comunicacao_mercado(files, contexto):
             st.warning(warning)
         render_radio_rastreio(extras, prefix)
         return
+
+    if declared_seconds and reference == SEGUNDOS:
+        if not tempos_comunicacao_compativeis(referencia, data.temporal.Tempo.unique()):
+            st.warning("Os instantes de comunicação divergem do passo ou horizonte declarado. "
+                       "A comunicação permanece independente dos recortes comercial e elétrico.")
+        elif referencia.inicio_operacao_t is not None:
+            st.caption(f"Início da operação declarado: t = {referencia.inicio_operacao_t}. "
+                       "Mensagens de negociação em Tempo 0 continuam classificadas como negociação, não como operação.")
 
     st.subheader("Indicadores globais da execução")
     render_cards_comunicacao(data.indicadores)

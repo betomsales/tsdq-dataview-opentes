@@ -1,5 +1,7 @@
 """Controles exclusivos da comparacao de cenarios eletricos do mercado."""
 
+from math import isclose
+
 import pandas as pd
 import streamlit as st
 
@@ -8,6 +10,7 @@ from components.graficos_mercado import (
     figura_composicao_eletrica, figura_perfil_rede, figura_distribuicao_tensoes,
 )
 from utils.mercado_eletrico import comparar_tensoes, compor_potencias, diagnosticar_comparacao, ler_caso_eletrico, resumo_tensoes
+from utils.mercado_tempo import cadencia_eletrica_compativel
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
@@ -15,7 +18,8 @@ def carregar_caso(csv_content, json_content):
     return ler_caso_eletrico(csv_content, json_content)
 
 
-def render_impacto_mercado(arquivos=None, contexto="mercado_avulso"):
+def render_impacto_mercado(arquivos=None, contexto="mercado_avulso", referencia=None,
+                           periodo_comercial=None, minutos_comerciais=None):
     cases = {}
     title = "Cenários elétricos do pacote" if arquivos is not None else "Cenários elétricos · CSV e topologia vinculados"
     with st.expander(title, expanded=True):
@@ -56,7 +60,25 @@ def render_impacto_mercado(arquivos=None, contexto="mercado_avulso"):
         return
     all_voltages = comparar_tensoes(cases)
     times = sorted(all_voltages.Tempo.unique())
-    if len(times) > 1:
+    synchronized = False
+    if referencia is not None and referencia.grade_declarada:
+        mismatches = [label for label, case in cases.items()
+                      if not cadencia_eletrica_compativel(referencia, case.tensoes.Tempo)]
+        if mismatches:
+            st.warning("Datas elétricas incompatíveis com a grade declarada no metadados.json "
+                       f"({', '.join(mismatches)}). O filtro elétrico permanece independente.")
+        elif periodo_comercial is not None:
+            if not isclose(minutos_comerciais, referencia.minutos, rel_tol=0, abs_tol=5e-7):
+                st.warning("A duração comercial selecionada difere do passo do pacote. O filtro elétrico permanece independente.")
+            else:
+                synchronized = st.checkbox("Usar período comercial no Impacto Elétrico", value=False,
+                                           key=contexto+"_sincronizar_periodo")
+                first, last = periodo_comercial
+                st.caption(f"Correspondência validada nas amostras elétricas: t = {first} → {pd.Timestamp(times[first])}, "
+                           f"t = {last} → {pd.Timestamp(times[last])}. A comunicação tem filtro próprio.")
+    if synchronized:
+        start, end = periodo_comercial
+    elif len(times) > 1:
         start, end = st.select_slider("Período elétrico", options=list(range(len(times))), value=(0, len(times)-1),
                                       format_func=lambda i: pd.Timestamp(times[i]).strftime("%d/%m %H:%M"), key=contexto+"_periodo_eletrico")
     else:

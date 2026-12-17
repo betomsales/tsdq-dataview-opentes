@@ -162,7 +162,8 @@ def filtrar_mercado(df, nodes=None, periodo=None, fases=None):
 
 
 def rotulo_intervalo(t, minutos=15):
-    minutes = int(round(t*minutos))
-    days, minutes = divmod(minutes, 1440)
+    days, seconds = divmod(int(round(t * minutos * 60)), 86400)
+    minutes, seconds = divmod(seconds, 60)
     prefix = f"D+{days} " if days else ""
-    return f"{prefix}{minutes//60:02d}:{minutes%60:02d}"
+    suffix = f":{seconds:02d}" if seconds else ""
+    return f"{prefix}{minutes//60:02d}:{minutes%60:02d}{suffix}"
