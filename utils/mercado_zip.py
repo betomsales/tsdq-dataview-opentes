@@ -15,6 +15,8 @@ MAX_COMPACTADO = 200 * 1024 * 1024
 MAX_EXPANDIDO = 256 * 1024 * 1024
 MAX_ARQUIVO = 128 * 1024 * 1024
 MAX_ENTRADAS = 512
+MAX_DOCUMENTO = 1024 * 1024
+DOCUMENTOS = {"leia-me.md", "dicionario_de_dados.md", "metadados.json"}
 CENARIOS = {"baseline": "Baseline", "negociado": "Negociado"}
 ELETRICOS = {
     f"{prefix}_{case}.{extension}": (label, extension)
@@ -35,6 +37,7 @@ class PacoteMercado:
     inventario: list = field(default_factory=list)
     comunicacao: dict = field(default_factory=dict)
     figuras: dict = field(default_factory=dict)
+    documentos: dict = field(default_factory=dict)
 
 
 def _caminho(info):
@@ -82,6 +85,7 @@ def ler_pacote_mercado(content):
             if len(entries) > MAX_ENTRADAS:
                 raise ValueError("ZIP excede o limite de 512 entradas.")
             paths, recognized, roots = set(), [], set()
+            documents = []
             expanded, ignored = 0, 0
             for info in entries:
                 parts, directory = _caminho(info)
@@ -99,6 +103,9 @@ def ler_pacote_mercado(content):
                     ignored += 1
                     continue
                 name = parts[-1].casefold()
+                if name in DOCUMENTOS:
+                    documents.append((info, name, tuple(part.casefold() for part in parts[:-1])))
+                    continue
                 parent = parts[-2].casefold() if len(parts) >= 2 else ""
                 figure = parent == "figuras" and name.endswith(".png")
                 known = name in ARQUIVOS or name in ELETRICOS or name in COMUNICACAO or figure
@@ -139,6 +146,20 @@ def ler_pacote_mercado(content):
                     result.eletricos.setdefault(label, {})[extension] = data
                     role = label
                 result.inventario.append({"Arquivo": info.filename, "Uso": role, "Bytes": len(data)})
+            for info, name, root in documents:
+                if root not in roots:
+                    ignored += 1
+                    continue
+                if info.file_size > MAX_DOCUMENTO:
+                    result.avisos.append(f"{info.filename}: documento excede 1 MiB e não foi exibido.")
+                    continue
+                try:
+                    data = _ler_membro(archive, info)
+                    result.documentos[name] = data.decode("utf-8-sig")
+                except (ValueError, zipfile.BadZipFile, EOFError, OSError, zlib.error):
+                    result.avisos.append(f"{info.filename}: documento inválido ou não legível em UTF-8.")
+                    continue
+                result.inventario.append({"Arquivo": info.filename, "Uso": "Documentação da execução", "Bytes": len(data)})
             missing = [name for name in ARQUIVOS if name not in result.comerciais]
             if missing:
                 result.avisos.append("Arquivos comerciais ausentes: " + ", ".join(missing) + ". As análises correspondentes permanecem indisponíveis.")

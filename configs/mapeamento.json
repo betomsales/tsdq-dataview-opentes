@@ -37,9 +37,9 @@
   },
 
   "Potência do Gerador (MW)": {
-    "_instrucao_equipe": "Aceita formato nativo do OpenDSS ou limpo. Padrão: (Generator-){NOME}-P_MW",
+    "_instrucao_equipe": "Identifica a classe Generator ou o prefixo legado Gen_.",
     "_exemplo": "Generator-Gen_0-P_MW ou Gen_0-P_MW",
-    "regex": "(?:Generator-)?(.+?)-[pP]_(MW|kW|W)",
+    "regex": "(?:(?:DSS-[^.]+[.])?Generator-|(?=Gen_))(.+?)-[pP]_(MW|kW|W)$",
     "prefixo": "P",
     "tem_fase": false
   },
@@ -52,6 +52,13 @@
     "tem_fase": false
   },
 
+  "Potência de elemento Load (OpenDSS)": {
+    "_exemplo": "DSS-0.Load-Load_671-P_kw ou DSS-0.Load-Port_671-P_kw",
+    "regex": "(?:DSS-[^.]+[.])?Load-(.+?)-[pP]_(MW|kW|W)$",
+    "prefixo": "P",
+    "tem_fase": false
+  },
+
   "Potência Fotovoltaica": {
     "_instrucao_equipe": "Padrão: {NOME}-P_gen_MW",
     "_exemplo": "PV-0.PV_0-P_gen_MW ou Usina_Solar-P_gen_kW",
@@ -61,9 +68,9 @@
   },
 
   "Potência Ativa da Rede (MW)": {
-    "_instrucao_equipe": "Prefixo Grid opcional. Padrão: (Grid-{ID}-){NOME}-P_MW",
+    "_instrucao_equipe": "Identifica rede por prefixo Grid ou pelo identificador legado Bus.",
     "_exemplo": "Grid-0.0-LV2.101 Bus 19-P_MW ou LV2.101 Bus 19-P_MW",
-    "regex": "(?:Grid-[\\w.-]+-)?(.+?)-[pP]_(MW|kW|W)",
+    "regex": "(?:Grid-[\\w.-]+-|(?=.*\\bBus\\s))(.+?)-[pP]_(MW|kW|W)$",
     "prefixo": "P",
     "tem_fase": false
   },
@@ -73,6 +80,13 @@
     "_exemplo": "Grid-0.0-LV2.101 Bus 28-Q_MVar ou LV2.101 Bus 28-q_MVar",
     "regex": "(?:Grid-[\\w.-]+-)?(.+?)-[qQ]_(MVar|kVar|Var)",
     "prefixo": "Q",
+    "tem_fase": false
+  },
+
+  "Potência ativa sem classe identificada": {
+    "_exemplo": "Equipamento_01-P_kw",
+    "regex": "(.+?)-[pP]_(MW|kW|W)$",
+    "prefixo": "P",
     "tem_fase": false
   },
 

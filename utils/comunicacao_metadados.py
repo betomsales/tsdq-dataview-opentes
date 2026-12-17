@@ -91,7 +91,12 @@ class MetadadosComunicacao:
                         method = "Enlace direto declarado" if previous == sender else "Último salto estimado (caminho mínimo)"
                         outcome = (technology, method, f"{previous} → {receiver}")
                     elif candidates:
-                        outcome = (NAO_IDENTIFICADA, "Rotas mínimas ambíguas", "")
+                        technologies = {adjacency[receiver][node] for node in candidates}
+                        if len(technologies) == 1 and NAO_IDENTIFICADA not in technologies:
+                            outcome = (next(iter(technologies)),
+                                       "Último salto: tecnologia comum aos candidatos; rotas mínimas ambíguas", "")
+                        else:
+                            outcome = (NAO_IDENTIFICADA, "Rotas mínimas ambíguas", "")
             cache[key] = outcome
             return outcome
 

@@ -47,4 +47,9 @@ def render_entrada_mercado():
         for warning in package.avisos:
             st.warning(warning)
         st.caption("Os pares elétricos são verificados por SHA-256 em Impacto Elétrico. O ZIP não comprova que os CSVs comerciais pertençam à mesma execução.")
+    if package.documentos:
+        with st.expander("Documentação da execução"):
+            st.caption("Textos originais do pacote. Os metadados não alteram os controles de análise.")
+            name = st.selectbox("Documento", sorted(package.documentos), key=identity+"_documento")
+            st.code(package.documentos[name], language="json" if name.endswith(".json") else None)
     return list(package.comerciais.items()), package.eletricos, package.comunicacao, identity, package.figuras

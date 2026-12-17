@@ -35,7 +35,18 @@ def _sem_amostras(fig, values):
 
 
 def _format(value, suffix="", scale=1, decimals=2):
-    return f"{value * scale:,.{decimals}f}{suffix}" if pd.notna(value) and math.isfinite(value) else "N/D"
+    if pd.isna(value) or not math.isfinite(value):
+        return "N/D"
+    number = f"{value * scale:,.{decimals}f}".translate(str.maketrans(",.", ".,"))
+    return f"{number}{suffix}"
+
+
+def _format_duration(seconds, small_unit):
+    if pd.notna(seconds) and abs(seconds) >= 1:
+        return _format(seconds, " s")
+    if small_unit == "ms" or (pd.notna(seconds) and abs(seconds) >= .001):
+        return _format(seconds, " ms", 1000)
+    return _format(seconds, " µs", 1e6)
 
 
 def render_cards_comunicacao(kpis):
@@ -47,8 +58,11 @@ def render_cards_comunicacao(kpis):
     ]
     for row in rows:
         for column, (label, key, suffix, scale, decimals) in zip(st.columns(4), row):
-            column.metric(label, _format(kpis[key], suffix, scale, decimals))
-    st.caption(f"{kpis['agentes']} nós com registros · {kpis['mensagens']} mensagens recebidas · "
+            value = (_format_duration(kpis[key], suffix.strip()) if suffix in (" ms", " µs")
+                     else _format(kpis[key], suffix, scale, decimals))
+            column.metric(label, value)
+    st.caption(f"{_format(kpis['agentes'], decimals=0)} nós com registros · "
+               f"{_format(kpis['mensagens'], decimals=0)} mensagens recebidas · "
                f"Payload médio: {_format(kpis['tamanho_medio'], ' bytes')} · "
                f"Encaminhados: {_format(kpis['pacotes_encaminhados'], decimals=0)}")
 

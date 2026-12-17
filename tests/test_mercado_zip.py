@@ -55,6 +55,20 @@ class MercadoZipTest(unittest.TestCase):
         self.assertIn('Baseline', result.eletricos)
         self.assertTrue(any('incompleto' in warning for warning in result.avisos))
 
+    def test_documents_are_kept_only_for_the_execution_root(self):
+        files = pacote() + [
+            ('OpenTES_saidas_TSDQ/LEIA-ME.md', '# Execução'.encode()),
+            ('OpenTES_saidas_TSDQ/metadados.json', b'{"tempo": "s"}'),
+            ('OpenTES_saidas_TSDQ/dicionario_de_dados.md', b'\xff'),
+            ('outra_execucao/LEIA-ME.md', b'not this run'),
+        ]
+        result = ler_pacote_mercado(zip_bytes(files))
+        self.assertEqual(result.documentos, {
+            'leia-me.md': '# Execução', 'metadados.json': '{"tempo": "s"}',
+        })
+        self.assertTrue(any('UTF-8' in message for message in result.avisos))
+        self.assertEqual(result.comerciais, arquivos())
+
     def test_case_insensitive_paths_and_windows_separators(self):
         result = ler_pacote_mercado(zip_bytes([('PASTA\\MERCADO\\TRANSACTIONS.CSV', arquivos()['transactions.csv'])]))
         self.assertIn('transactions.csv', result.comerciais)

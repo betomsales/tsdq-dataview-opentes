@@ -148,6 +148,14 @@ class MetadadosComunicacaoTest(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result.Tecnologia.iloc[0], NAO_IDENTIFICADA)
 
+    def test_common_last_hop_technology_does_not_identify_route(self):
+        links = [("a", "x", "5G"), ("x", "b", "Cabeada"),
+                 ("a", "y", "4G"), ("y", "b", "Cabeada")]
+        result = self.metadata(links).associar(self.message())
+        self.assertEqual(result.Tecnologia.iloc[0], "Cabeada")
+        self.assertIn("rotas mínimas ambíguas", result.Associação.iloc[0])
+        self.assertEqual(result.Enlace.iloc[0], "")
+
 
 class GraficosComunicacaoTest(unittest.TestCase):
     def test_comparative_figures_and_unit_conversion(self):
@@ -199,7 +207,7 @@ with patch("streamlit.file_uploader", side_effect=upload):
         app = self.loaded_page(registros())
         self.assertFalse(app.exception)
         self.assertEqual(app.metric[0].value, "30")
-        self.assertEqual(app.metric[3].value, "90.0%")
+        self.assertEqual(app.metric[3].value, "90,0%")
         app.toggle[0].set_value(False).run()
         self.assertFalse(app.exception)
         self.assertEqual(app.metric[0].value, "30")
@@ -207,7 +215,7 @@ with patch("streamlit.file_uploader", side_effect=upload):
     def test_page_with_counters_only(self):
         app = self.loaded_page(registros(False))
         self.assertFalse(app.exception)
-        self.assertEqual(app.metric[3].value, "90.0%")
+        self.assertEqual(app.metric[3].value, "90,0%")
         self.assertEqual(app.metric[5].value, "N/D")
 
     def test_page_with_metadata_and_technology_comparison(self):
