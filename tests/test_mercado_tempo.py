@@ -23,7 +23,7 @@ def metadados(**overrides):
         },
     }
     ref.update(overrides)
-    return json.dumps({"referencia_temporal": ref})
+    return json.dumps({"execucao": "Execução fictícia · verificação", "referencia_temporal": ref})
 
 
 class MercadoTempoTest(unittest.TestCase):
@@ -71,16 +71,27 @@ class MercadoTempoTest(unittest.TestCase):
         app = self.app(metadados())
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
+        ziptests.selecionar_area(app, "Comunicação")
+        self.assertTrue(any(t.value == "Execução declarada no pacote: Execução fictícia · verificação"
+                            for t in app.get("text")))
+        next(r for r in app.radio if r.label == "Visualização da comunicação").set_value("Investigar").run()
         self.assertEqual(next(r.value for r in app.radio if r.label == "Referência de Tempo"), "Segundos")
         self.assertEqual(next(s.value for s in app.select_slider if s.label == "Período da comunicação (s)"), (0, 900))
-        checkbox = next(c for c in app.checkbox if c.label == "Usar período comercial no Impacto Elétrico")
-        self.assertFalse(checkbox.value)
+        ziptests.selecionar_area(app, "Mercado transativo")
         next(s for s in app.select_slider if s.label == "Período comercial").set_value((1, 1)).run()
+        ziptests.selecionar_area(app, "Sistema elétrico")
+        next(r for r in app.radio if r.label == "Visualização do sistema elétrico").set_value("Comparar cenários").run()
+        checkbox = next(c for c in app.checkbox if c.label == "Usar período comercial na comparação elétrica")
+        self.assertFalse(checkbox.value)
         app.checkbox(key=checkbox.key).check().run()
         self.assertFalse(app.exception)
         self.assertFalse(any(s.label == "Período elétrico" for s in app.select_slider))
+        self.assertTrue(any("t = 1 → 2026-01-01 00:15:00" in c.value for c in app.caption))
+        ziptests.selecionar_area(app, "Comunicação")
         self.assertEqual(next(s.value for s in app.select_slider if s.label == "Período da comunicação (s)"), (0, 900))
+        ziptests.selecionar_area(app, "Mercado transativo")
         next(n for n in app.number_input if n.label == "Duração do intervalo (min)").set_value(10).run()
+        ziptests.selecionar_area(app, "Sistema elétrico")
         self.assertFalse(app.exception)
         self.assertTrue(any(s.label == "Período elétrico" for s in app.select_slider))
 
@@ -88,8 +99,11 @@ class MercadoTempoTest(unittest.TestCase):
         app = self.app(metadados(passo_s=600))
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
-        self.assertEqual(next(n.value for n in app.number_input if n.label == "Duração do intervalo (min)"), 10)
+        next(r for r in app.radio if r.label == "Visualização do sistema elétrico").set_value("Comparar cenários").run()
         self.assertTrue(any("Datas elétricas incompatíveis" in w.value for w in app.warning))
-        self.assertTrue(any("instantes de comunicação divergem" in w.value for w in app.warning))
         self.assertTrue(any(s.label == "Período elétrico" for s in app.select_slider))
-        self.assertFalse(any(c.label == "Usar período comercial no Impacto Elétrico" for c in app.checkbox))
+        self.assertFalse(any(c.label == "Usar período comercial na comparação elétrica" for c in app.checkbox))
+        ziptests.selecionar_area(app, "Comunicação")
+        self.assertTrue(any("instantes de comunicação divergem" in w.value for w in app.warning))
+        ziptests.selecionar_area(app, "Mercado transativo")
+        self.assertEqual(next(n.value for n in app.number_input if n.label == "Duração do intervalo (min)"), 10)

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from io import BytesIO
+import json
 import re
 import stat
 import zipfile
@@ -38,6 +39,20 @@ class PacoteMercado:
     comunicacao: dict = field(default_factory=dict)
     figuras: dict = field(default_factory=dict)
     documentos: dict = field(default_factory=dict)
+
+
+def nome_execucao_declarado(texto):
+    """Identifica a execução somente quando há um nome textual em metadados.json."""
+    if texto is None:
+        return None
+    try:
+        metadata = json.loads(texto)
+    except (ValueError, RecursionError):
+        return None
+    value = metadata.get("execucao") if isinstance(metadata, dict) else None
+    if not isinstance(value, str) or not value.strip() or not value.strip().isprintable():
+        return None
+    return value.strip()
 
 
 def _caminho(info):

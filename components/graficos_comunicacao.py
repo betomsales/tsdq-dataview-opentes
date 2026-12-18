@@ -27,6 +27,21 @@ def render_figura(fig, key):
     st.plotly_chart(fig, key=key, theme=None, use_container_width=True)
 
 
+def configurar_hover_comunicacao(fig):
+    """Mantém a inspeção próxima dos dados, sem rótulos em regiões auxiliares."""
+    fig.update_layout(hovermode="closest", hoverdistance=5, spikedistance=0,
+                      hoverlabel={"align": "left", "namelength": -1})
+    fig.update_xaxes(showspikes=False)
+    fig.update_yaxes(showspikes=False)
+    # O hover padrão da caixa captura todo o intervalo mínimo–máximo e
+    # lança múltiplos rótulos. No nosso boxplot horizontal, só os pontos
+    # desenhados produzem um rótulo, sem alterar quartis ou amostras.
+    fig.update_traces(selector={"type": "box"}, hoveron="points",
+                      hovertemplate="%{y}<br>Jitter: %{x:,.2f} µs<extra></extra>")
+    fig.update_traces(selector={"type": "scatter"}, hoveron="points")
+    return fig
+
+
 def _sem_amostras(fig, values):
     if not values.notna().any():
         fig.add_annotation(text="Sem amostras válidas no recorte", x=.5, y=.5,
@@ -122,7 +137,7 @@ def criar_entrega(kpis):
     return _layout(fig, title)
 
 
-def criar_mapa(messages, metadata, selected_nodes=None):
+def criar_mapa(messages, metadata, selected_nodes=None, *, cor_enlace=None):
     fig = go.Figure()
     positions = {item["id"]: item for item in metadata.posicoes}
     technologies = sorted({link["tipo"] for link in metadata.links})
@@ -132,8 +147,13 @@ def criar_mapa(messages, metadata, selected_nodes=None):
             if link["tipo"] == technology and link["origem"] in positions and link["destino"] in positions:
                 a, b = positions[link["origem"]], positions[link["destino"]]
                 xs.extend([a["x"], b["x"], None]); ys.extend([a["y"], b["y"], None])
+        if cor_enlace is not None and not xs:
+            continue
+        color = cor_enlace(technology) if cor_enlace is not None else CORES[index % len(CORES)]
+        legend = {"legendgroup": "enlaces", "legendgrouptitle_text": "Tecnologia do enlace"} if cor_enlace is not None else {}
         fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines", name=technology,
-                                 line={"color": CORES[index % len(CORES)], "width": 1.8}, hoverinfo="name"))
+                                 line={"color": color, "width": 1.8},
+                                 hoverinfo="skip" if cor_enlace is not None else "name", **legend))
     means = messages.groupby("NodeId")["Latencia"].mean() * 1000
     measured = [node for node in positions if node in means and pd.notna(means[node])]
     missing = [node for node in positions if node not in measured]
@@ -143,7 +163,7 @@ def criar_mapa(messages, metadata, selected_nodes=None):
         marker = {"size": [17 if selected_nodes and node in selected_nodes else 12 for node in nodes],
                   "line": {"width": 1, "color": "#23342D"}}
         if known:
-            marker.update(color=[means[node] for node in nodes], colorscale="RdYlGn_r", showscale=True,
+            marker.update(color=[means[node] for node in nodes], colorscale="Blues" if cor_enlace is not None else "RdYlGn_r", showscale=True,
                           colorbar={"title": "Latência<br>média (ms)", "thickness": 12})
         else:
             marker.update(color="#CBD2CF")
@@ -152,10 +172,15 @@ def criar_mapa(messages, metadata, selected_nodes=None):
             mode="markers", text=nodes,
             marker=marker, name="Nós com medição" if known else "Sem medição no recorte",
             customdata=[[node, _format(means[node], ' ms') if known else 'Sem medição'] for node in nodes],
-            hovertemplate="%{customdata[0]}<br>%{customdata[1]}<extra></extra>", showlegend=False,
+            hovertemplate="%{customdata[0]}<br>%{customdata[1]}<extra></extra>",
+            showlegend=cor_enlace is not None and not known,
+            legendgroup="amostras" if cor_enlace is not None and not known else None,
+            legendgrouptitle_text="Cobertura de medição" if cor_enlace is not None and not known else None,
         ))
     fig = _layout(fig, "Rede de comunicação<br><sup>Latência média fim a fim</sup>", xaxis_title="Coordenada X", yaxis_title="Coordenada Y")
     fig.update_layout(height=520, yaxis={"scaleanchor": "x", "scaleratio": 1}, uirevision="comunicacao-mapa")
+    if cor_enlace is not None:
+        fig.update_layout(legend_groupclick="toggleitem")
     return fig
 
 

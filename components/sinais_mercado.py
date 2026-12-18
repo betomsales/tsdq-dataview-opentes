@@ -2,11 +2,11 @@
 
 import streamlit as st
 
-from components.graficos_mercado import figura_multiplicador, mostrar_figura
+from components.graficos_mercado import LEGENDA_MAPA_LOCACIONAL, figura_multiplicador, mostrar_figura
 from utils.mercado_sinais import reconstruir_multiplicador
 
 
-def render_multiplicador(values, minutos, contexto):
+def render_multiplicador(values, minutos, contexto, periodo=None):
     with st.expander("Multiplicador λ"):
         if "lambda_raw" in values:
             data = values
@@ -27,6 +27,7 @@ def render_multiplicador(values, minutos, contexto):
             except ValueError as error:
                 st.warning(str(error))
                 return
-        mostrar_figura(figura_multiplicador(data, minutos), contexto+"_lambda_mapa")
+        st.caption(LEGENDA_MAPA_LOCACIONAL)
+        mostrar_figura(figura_multiplicador(data, minutos, periodo=periodo), contexto+"_lambda_mapa")
         columns = [column for column in ("node", "fase", "t", "lambda_raw") if column in data]
         st.dataframe(data[columns], hide_index=True, use_container_width=True)

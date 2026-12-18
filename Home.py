@@ -45,13 +45,13 @@ MODULES = (
     },
     {
         "key": "market",
-        "title": "Mercado Transativo",
-        "category": "CONTRATOS E FLEXIBILIDADE",
-        "description": "Consulte contratos de energia, flexibilidade e os resultados elétricos dos cenários.",
-        "details": "Bilateral e spot · Sinais locacionais · Cenários",
+        "title": "Resultados da Simulação",
+        "category": "RESULTADOS DA CO-SIMULAÇÃO",
+        "description": "Carregue o ZIP de uma execução e explore os resultados elétricos, comerciais e de comunicação.",
+        "details": "Sistema elétrico · Mercado · Comunicação",
         "icon": "chart-no-axes-combined.svg",
-        "page": "pages/4_Mercado_Transativo.py",
-        "action": "Abrir mercado transativo",
+        "page": "pages/4_Resultados_da_Simulação.py",
+        "action": "Abrir resultados da simulação",
     },
 )
 

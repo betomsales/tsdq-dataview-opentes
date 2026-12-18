@@ -180,7 +180,7 @@ def upload(label, **kwargs):
     key = kwargs.get('key')
     return make(key, electric[key]) if key in electric else None
 with patch('streamlit.file_uploader', side_effect=upload):
-    runpy.run_path({str(root / 'pages/4_Mercado_Transativo.py')!r}, run_name='__main__')
+    runpy.run_path({str(root / 'pages/4_Resultados_da_Simulação.py')!r}, run_name='__main__')
 '''
         return AppTest.from_string(script, default_timeout=45).run()
 
@@ -189,12 +189,13 @@ with patch('streamlit.file_uploader', side_effect=upload):
         path = Path(__file__).resolve().parents[1] / 'Home.py'
         app = AppTest.from_file(str(path), default_timeout=30).run()
         self.assertFalse(app.exception)
-        self.assertIn('Abrir mercado transativo', [button.label for button in app.button])
+        self.assertIn('Abrir resultados da simulação', [button.label for button in app.button])
 
     def test_four_files_and_phase_filter(self):
         app = self.app(arquivos())
         self.assertFalse(app.exception)
         self.assertEqual(app.metric[3].value, '0,12')
+        next(r for r in app.radio if r.label == 'Resultados comerciais').set_value('Flexibilidade e sinais').run()
         app.multiselect[0].set_value([]).run()
         self.assertFalse(app.exception)
 
@@ -215,6 +216,10 @@ with patch('streamlit.file_uploader', side_effect=upload):
         app.toggle[0].set_value(False).run()
         self.assertFalse(app.exception)
         self.assertEqual(app.multiselect[0].value, [])
+        next(r for r in app.radio if r.label == 'O que você quer analisar?').set_value('Sistema elétrico').run()
+        next(r for r in app.radio if r.label == 'Visualização do sistema elétrico').set_value('Comparar cenários').run()
+        self.assertFalse(app.exception)
+        self.assertIn('Barra elétrica', [s.label for s in app.selectbox])
 
 
 if __name__ == '__main__':

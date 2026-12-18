@@ -5,6 +5,7 @@ from math import isclose
 import pandas as pd
 import streamlit as st
 
+from components.analise_eletrica_dataset import render_analise_eletrica_dataset
 from components.graficos_mercado import (
     figura_potencia_eletrica, figura_taps, figura_tensoes, mostrar_figura,
     figura_composicao_eletrica, figura_perfil_rede, figura_distribuicao_tensoes,
@@ -16,6 +17,15 @@ from utils.mercado_tempo import cadencia_eletrica_compativel
 @st.cache_data(show_spinner=False, max_entries=4)
 def carregar_caso(csv_content, json_content):
     return ler_caso_eletrico(csv_content, json_content)
+
+
+def _analisar_cenario(casos, contexto):
+    label = st.selectbox("Cenário elétrico", list(casos), key=contexto+"_cenario_explorado")
+    case = casos[label]
+    st.caption(f"{label} · CSV do cenário validado · {len(case.dados)} instantes. "
+               "Os indicadores descrevem amostras simuladas; não representam uma campanha de medição "
+               "nem certificam conformidade. Grandezas ausentes não são reconstruídas.")
+    render_analise_eletrica_dataset(case.dados, key=f"{contexto}_analise_{label}")
 
 
 def render_impacto_mercado(arquivos=None, contexto="mercado_avulso", referencia=None,
@@ -48,6 +58,20 @@ def render_impacto_mercado(arquivos=None, contexto="mercado_avulso", referencia=
     if not cases:
         st.info("Nenhum cenário elétrico validado.")
         return
+    if len(cases) == 1:
+        st.caption("A comparação requer dois cenários válidos; o cenário disponível pode ser explorado.")
+        _analisar_cenario(cases, contexto)
+        return
+    mode = st.radio("Visualização do sistema elétrico",
+                    ["Análise Elétrica", "Comparar cenários"], horizontal=True,
+                    key=contexto+"_modo_eletrico")
+    if mode == "Análise Elétrica":
+        _analisar_cenario(cases, contexto)
+        return
+    _comparar_cenarios(cases, contexto, referencia, periodo_comercial, minutos_comerciais)
+
+
+def _comparar_cenarios(cases, contexto, referencia, periodo_comercial, minutos_comerciais):
     st.caption("Baseline: programação sem o mecanismo de mercado, podendo conter armazenamento ativo. "
                "Negociado: resultado com o mecanismo e a operação. A faixa abaixo é operativa, não uma apuração de DRP/DRC.")
     for warning in diagnosticar_comparacao(cases):
@@ -71,7 +95,7 @@ def render_impacto_mercado(arquivos=None, contexto="mercado_avulso", referencia=
             if not isclose(minutos_comerciais, referencia.minutos, rel_tol=0, abs_tol=5e-7):
                 st.warning("A duração comercial selecionada difere do passo do pacote. O filtro elétrico permanece independente.")
             else:
-                synchronized = st.checkbox("Usar período comercial no Impacto Elétrico", value=False,
+                synchronized = st.checkbox("Usar período comercial na comparação elétrica", value=False,
                                            key=contexto+"_sincronizar_periodo")
                 first, last = periodo_comercial
                 st.caption(f"Correspondência validada nas amostras elétricas: t = {first} → {pd.Timestamp(times[first])}, "

@@ -1,5 +1,8 @@
 """Graficos do mercado com unidades e cenarios explicitamente separados."""
 
+from html import escape
+from math import gcd
+
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -9,6 +12,13 @@ import streamlit as st
 from components.identidade import style_plotly_figure
 from components.paleta_mercado import CORES, FASES, MERCADOS, POTENCIAS, PRECOS, TRACOS
 from utils.mercado import coluna_valor, rotulo_intervalo
+
+
+LEGENDA_MAPA_LOCACIONAL = (
+    "Linhas: barras e fases observadas. Colunas: intervalos comerciais. "
+    "Azul = valor negativo · branco = zero · laranja = valor positivo · área cinza = sem dado. "
+    "Passe o mouse sobre uma célula preenchida para ver a barra, o horário e o valor."
+)
 
 
 def layout_mercado(fig, title, ylabel="", height=380):
@@ -73,16 +83,90 @@ def rotulos_portas(df):
     return df.node + (" · " + df.fase if "fase" in df else "")
 
 
-def figura_dlmp(df, minutos):
+def _colunas_mapa_locacional(indices, periodo):
+    """Uma célula por intervalo observado, uma lacuna por trecho sem dados."""
+    indices = [int(t) for t in indices]
+    inicio, fim = periodo if periodo is not None else (indices[0], indices[-1])
+    edges, samples = [int(inicio)], []
+    for t in indices:
+        if t > edges[-1]:
+            samples.append(None)
+            edges.append(t)
+        samples.append(t)
+        edges.append(t + 1)
+    if fim + 1 > edges[-1]:
+        samples.append(None)
+        edges.append(int(fim) + 1)
+    return edges, samples
+
+
+def _marcas_mapa_locacional(start, stop, minutos):
+    seconds = max(1, round(minutos * 60))
+    hour_step = 3600 // gcd(seconds, 3600)
+    first_hour = -(-start // hour_step) * hour_step
+    count = max(0, (stop - 1 - first_hour) // hour_step + 1)
+    major = list(range(first_hour, stop, hour_step * max(1, (count + 23) // 24)))
+    ticks = major[::max(1, (len(major) + 7) // 8)] if len(major) >= 2 else list(
+        range(start, stop, max(1, (stop - start + 7) // 8))
+    )
+    return major, ticks
+
+
+def _mapa_locacional(df, column, minutos, title, measure, unit, periodo):
+    phased = "fase" in df
+    keys = ["node", "fase"] if phased else ["node"]
+    data = df.pivot(index=keys, columns="t", values=column).sort_index().sort_index(axis=1)
+    rows = list(data.index)
+    nodes = [row[0] for row in rows] if phased else rows
+    labels = [f"{escape(str(node))} · Fase {escape(str(phase))}" for node, phase in rows] if phased else [
+        escape(str(node)) for node in rows
+    ]
+    edges, samples = _colunas_mapa_locacional(data.columns, periodo)
+    # A geometria explícita impede o Plotly de esticar uma amostra para
+    # cobrir um intervalo perdido. Lacunas seguem como NaN, nunca zero.
+    z = data.reindex(columns=samples).to_numpy(dtype=float)
+    values = z[np.isfinite(z)]
+    bound = max(abs(values.min()), abs(values.max())) if len(values) else 0
+    tick_values = [-bound, -bound / 2, 0, bound / 2, bound] if bound else [0]
+    time_text = {t: f"{rotulo_intervalo(t, minutos)} · t = {t}" for t in samples if t is not None}
+    suffix = f" {unit}" if unit == "EUR/MWh" else ""
+    hover = [
+        [f"Barra {label}<br>Horário: {time_text[t]}<br>{measure}: {str(value).replace('.', ',')}{suffix}"
+         if t is not None and np.isfinite(value) else None for t, value in zip(samples, row)]
+        for label, row in zip(labels, z)
+    ]
+    fig = go.Figure(go.Heatmap(
+        z=z, x=edges, y=list(range(len(rows))), text=hover, zsmooth=False, connectgaps=False,
+        colorscale=[[0, CORES[0]], [.5, "#FFFFFF"], [1, CORES[1]]], zmid=0, zauto=False,
+        zmin=-(bound or 1), zmax=bound or 1, showscale=bool(bound),
+        colorbar={"title": unit, "thickness": 14, "tickvals": tick_values, "tickformat": ".4~g"},
+        xgap=1 if edges[-1] - edges[0] <= 144 else 0, ygap=1 if len(rows) <= 100 else 0,
+        hovertemplate="%{text}<extra></extra>", hoverongaps=False,
+    ))
+    fig = layout_mercado(fig, title, "Barra / fase" if phased else "Barra", max(400, min(1550, len(rows) * 22 + 150)))
+    fig.update_layout(plot_bgcolor="#DCE3E8", separators=",.", hovermode="closest")
+    major, ticks = _marcas_mapa_locacional(edges[0], edges[-1], minutos)
+    fig.update_xaxes(title="Horário de início do intervalo", range=[edges[0], edges[-1]],
+                     tickmode="array", tickvals=ticks, ticktext=[rotulo_intervalo(t, minutos) for t in ticks],
+                     showgrid=False, zeroline=False)
+    fig.update_yaxes(range=[len(rows) - .5, -.5], tickmode="array",
+                     tickvals=list(range(len(rows))), ticktext=labels, showgrid=False, zeroline=False)
+    for i in range(1, len(rows)):
+        if phased and nodes[i - 1] != nodes[i]:
+            fig.add_shape(type="line", xref="paper", x0=0, x1=1, yref="y", y0=i - .5, y1=i - .5,
+                          line={"color": "#64796D", "width": 1.5})
+    for t in major:
+        if edges[0] < t < edges[-1]:
+            fig.add_shape(type="line", xref="x", x0=t, x1=t, yref="paper", y0=0, y1=1,
+                          line={"color": "rgba(50, 75, 61, .30)", "width": 1})
+    return fig
+
+
+def figura_dlmp(df, minutos, periodo=None):
     column, unit = coluna_valor(df, "dlmp")
-    data = df.assign(Porta=rotulos_portas(df)).pivot(index="Porta", columns="t", values=column)
-    fig = go.Figure(go.Heatmap(z=data.to_numpy(), x=data.columns, y=data.index,
-                             colorscale=[[0, CORES[0]], [.5, "#FFFFFF"], [1, CORES[1]]], zmid=0,
-                             colorbar={"title": "EUR/MWh" if unit == "EUR/MWh" else "Sinal", "thickness": 12},
-                             hovertemplate="%{y}<br>Intervalo %{x}<br>%{z:.5g}<extra></extra>", hoverongaps=False))
     title = "Preço locacional<br><sup>EUR/MWh</sup>" if unit == "EUR/MWh" else "Sinal locacional<br><sup>Não monetário</sup>"
-    fig = layout_mercado(fig, title, "Barra / fase", max(380, min(900, len(data)*23+140)))
-    return eixo_intervalos(fig, data.columns, minutos)
+    scale = unit if unit == "EUR/MWh" else "Sinal<br>não monetário"
+    return _mapa_locacional(df, column, minutos, title, "DLMP", scale, periodo)
 
 
 def figura_sinal_porta(df, minutos):
@@ -91,13 +175,9 @@ def figura_sinal_porta(df, minutos):
     return eixo_intervalos(layout_mercado(fig, "Evolução locacional", unit), df.t, minutos)
 
 
-def figura_multiplicador(df, minutos):
-    data = df.assign(Porta=rotulos_portas(df)).pivot(index="Porta", columns="t", values="lambda_raw")
-    fig = go.Figure(go.Heatmap(z=data.to_numpy(), x=data.columns, y=data.index, zmid=0,
-                             colorscale=[[0, CORES[0]], [.5, "#FFFFFF"], [1, CORES[1]]],
-                             colorbar={"title": "λ"}, hoverongaps=False))
-    return eixo_intervalos(layout_mercado(fig, "Multiplicador bruto λ<br><sup>separado do DLMP</sup>", "Barra / fase",
-                                          max(380, min(900, len(data)*23+140))), data.columns, minutos)
+def figura_multiplicador(df, minutos, periodo=None):
+    return _mapa_locacional(df, "lambda_raw", minutos, "Multiplicador bruto λ<br><sup>separado do DLMP</sup>",
+                            "Multiplicador λ", "λ", periodo)
 
 
 def figura_flexibilidade(df):

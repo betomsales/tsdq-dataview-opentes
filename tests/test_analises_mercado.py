@@ -168,16 +168,21 @@ class FigurasMercadoTest(unittest.TestCase):
 
 
 class AnalisesMercadoPaginaTest(unittest.TestCase):
-    def test_six_tabs_gallery_and_conditional_lambda(self):
-        app = ziptests.MercadoZipPaginaTest().app(zip_bytes(pacote()+[('OpenTES_saidas_TSDQ/figuras/a.png', png())]))
+    def test_gallery_on_demand_and_conditional_lambda(self):
+        app = ziptests.MercadoZipPaginaTest().app(
+            zip_bytes(pacote()+[('OpenTES_saidas_TSDQ/figuras/a.png', png())]), area='Mercado transativo')
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
-        self.assertEqual([tab.label for tab in app.tabs][-1], 'Figuras da execução')
-        self.assertEqual(len(app.tabs), 6)
-        self.assertEqual(len([tab for tab in app.tabs if tab.label == 'Visão Geral']), 1)
+        self.assertFalse(app.tabs)
+        self.assertFalse(any(s.label == 'Figuras da execução' for s in app.multiselect))
+        next(w for w in app.toggle if w.label.startswith('Consultar arquivos')).set_value(True).run()
+        self.assertTrue(any(s.label == 'Figuras da execução' for s in app.multiselect))
+        next(r for r in app.radio if r.label == 'Resultados comerciais').set_value('Flexibilidade e sinais').run()
         next(c for c in app.checkbox if c.label == 'Confirmar a conversão TTESO para reconstruir λ').check().run()
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
+        ziptests.selecionar_area(app, "Sistema elétrico")
+        next(r for r in app.radio if r.label == 'Visualização do sistema elétrico').set_value('Comparar cenários').run()
         next(r for r in app.radio if r.label == 'Abrangência da composição').set_value('Rede completa').run()
         self.assertFalse(app.exception)
 
@@ -189,22 +194,30 @@ class AnalisesMercadoPaginaTest(unittest.TestCase):
         files = comunicacao(raw)
         files['tscc_links.csv'] = radio().to_csv(index=False).encode()
         files['msg_trace.csv'] = b'ciclo,dropped\nc1,0\nc1,1\n'
-        app = ziptests.MercadoZipPaginaTest().app(zip_bytes(pacote_comunicacao(files)))
+        app = ziptests.MercadoZipPaginaTest().app(zip_bytes(pacote_comunicacao(files)), area='Comunicação')
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
+        next(r for r in app.radio if r.label == 'Visualização da comunicação').set_value('Investigar').run()
         next(r for r in app.radio if r.label == 'Referência de Tempo').set_value('Segundos').run()
         self.assertFalse(app.exception)
         next(s for s in app.multiselect if s.label == 'Etapas declaradas').set_value([]).run()
         self.assertFalse(app.exception)
+        ziptests.selecionar_area(app, "Mercado transativo")
         self.assertEqual(app.metric[3].value, '0,12')
 
     def test_radio_without_primary_telemetry_and_invalid_optional_tables(self):
         files = {'tscc_links.csv': radio().to_csv(index=False).encode(), 'msg_trace.csv': b'ciclo,dropped\nc1,bad\n'}
-        app = ziptests.MercadoZipPaginaTest().app(zip_bytes(pacote_comunicacao(files)))
+        app = ziptests.MercadoZipPaginaTest().app(zip_bytes(pacote_comunicacao(files)), area='Comunicação')
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
         self.assertTrue(any(n.label == 'Distância máxima dos pares (m)' for n in app.number_input))
+        analysis = next(s for s in app.selectbox if s.label == 'Análise de comunicação')
+        self.assertEqual(analysis.value, 'radio')
+        self.assertFalse(any('dropped' in w.value for w in app.warning))
+        analysis.set_value('rastreio').run()
+        self.assertFalse(app.exception)
         self.assertTrue(any('dropped' in w.value for w in app.warning))
+        ziptests.selecionar_area(app, "Mercado transativo")
         self.assertEqual(app.metric[3].value, '0,12')
 
 

@@ -20,7 +20,7 @@ class RotulosSeletoresTest(unittest.TestCase):
     def test_type_selectors_display_labels_but_return_original_keys(self):
         paths = (
             ROOT / "components" / "analise_eletrica_rede.py",
-            ROOT / "pages" / "1_An\u00e1lise_El\u00e9trica.py",
+            ROOT / "components" / "analise_eletrica_dataset.py",
         )
         types = [key for key in carregar_mapeamento() if not key.startswith("_")]
         labels = [remover_unidade_do_tipo(key) for key in types]
@@ -50,6 +50,9 @@ class RotulosSeletoresTest(unittest.TestCase):
                     "import streamlit as st\n"
                     "from utils.unidades import remover_unidade_do_tipo\n"
                     f"tipos_disponiveis = {types!r}\n"
+                    "estrutura = {tipo: {} for tipo in tipos_disponiveis}\n"
+                    "a = st\n"
+                    "key = 'test'\n"
                     "indice_padrao = 0\n"
                     "key_prefix = 'test'\n"
                     f"selected = {ast.unparse(calls[0])}\n"

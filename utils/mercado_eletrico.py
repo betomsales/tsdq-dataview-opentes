@@ -22,6 +22,7 @@ class CasoEletricoMercado:
     potencias: pd.DataFrame
     taps: pd.DataFrame
     ausentes: list
+    dados: pd.DataFrame
 
 
 def ler_caso_eletrico(csv_content, json_content):
@@ -74,7 +75,8 @@ def ler_caso_eletrico(csv_content, json_content):
         raise ValueError("Nenhuma magnitude de tensão em pu reconhecida.")
     concat = lambda items, cols: pd.concat(items, ignore_index=True) if items else pd.DataFrame(columns=cols)
     return CasoEletricoMercado(concat(voltages, []), concat(powers, ["Tempo", "node", "elemento", "tipo", "kW"]),
-                              concat(taps, ["Tempo", "regulador", "tap"]), absent)
+                              concat(taps, ["Tempo", "regulador", "tap"]), absent,
+                              df)
 
 
 def comparar_tensoes(casos, nodes=None, fases=None, inicio=None, fim=None):

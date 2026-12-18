@@ -139,8 +139,8 @@ class MercadoZipTest(unittest.TestCase):
 
 
 class MercadoZipPaginaTest(unittest.TestCase):
-    def app(self, content=None, mode='Pacote de resultados (.zip)', manual_electric=False):
-        path = Path(__file__).resolve().parents[1] / 'pages/4_Mercado_Transativo.py'
+    def app(self, content=None, mode='Pacote de resultados (.zip)', manual_electric=False, area=None):
+        path = Path(__file__).resolve().parents[1] / 'pages/4_Resultados_da_Simulação.py'
         extras = {}
         if manual_electric:
             csv, topo = caso()
@@ -167,34 +167,82 @@ def uploaded(label, **kwargs):
 with patch('streamlit.file_uploader', side_effect=uploaded):
     runpy.run_path({str(path)!r}, run_name='__main__')
 '''
-        return AppTest.from_string(source, default_timeout=45).run()
+        app = AppTest.from_string(source, default_timeout=45).run()
+        return selecionar_area(app, area) if area else app
 
     def test_zip_is_default_and_empty_page_is_valid(self):
         app = self.app()
         self.assertFalse(app.exception)
         self.assertEqual(app.radio[0].value, 'Pacote de resultados (.zip)')
         self.assertFalse(app.metric)
+        self.assertFalse(any(w.label == 'O que você quer analisar?' for w in app.radio))
 
     def test_complete_zip_populates_commercial_and_electrical_analyses(self):
         app = self.app(zip_bytes(pacote()))
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
+        self.assertEqual(next(r.value for r in app.radio if r.label == 'O que você quer analisar?'), 'Sistema elétrico')
+        self.assertIn('Cenário elétrico', [select.label for select in app.selectbox])
+        self.assertNotIn('Custo líquido (EUR)', [m.label for m in app.metric])
+        self.assertEqual([tab.label for tab in app.tabs], ['Análise Temporal', 'Dados de Qualidade Energética'])
+        self.assertIn('Tensão de referência', [select.label for select in app.selectbox])
+        self.assertTrue(any('não representam uma campanha' in c.value for c in app.caption))
+        selecionar_area(app, 'Mercado transativo')
+        self.assertNotIn('Tensão de referência', [select.label for select in app.selectbox])
         self.assertEqual(app.metric[3].value, '0,12')
-        self.assertIn('Barra elétrica', [select.label for select in app.selectbox])
+        selecionar_area(app, 'Sistema elétrico')
+        self.assertEqual([tab.label for tab in app.tabs], ['Análise Temporal', 'Dados de Qualidade Energética'])
+        self.assertIn('Tensão de referência', [select.label for select in app.selectbox])
+
+    def test_same_csv_yields_the_same_full_electrical_analysis_in_both_entry_points(self):
+        csv, _ = caso()
+        embedded = self.app(zip_bytes(pacote()))
+        path = Path(__file__).resolve().parents[1] / 'pages' / '1_Análise_Elétrica.py'
+        script = f'''
+from io import BytesIO
+import runpy
+from unittest.mock import patch
+csv = BytesIO({csv!r})
+csv.name = "baseline.csv"
+with patch("components.uploader.render_upload", return_value=csv):
+    runpy.run_path({str(path)!r}, run_name="__main__")
+'''
+        standalone = AppTest.from_string(script, default_timeout=45).run()
+        self.assertFalse(standalone.exception)
+        self.assertFalse(embedded.exception)
+        self.assertEqual(len(standalone.tabs), 2)
+        self.assertEqual(len(embedded.tabs), 2)
+        for a, b in zip(standalone.tabs, embedded.tabs):
+            self.assertEqual(a.label, b.label)
+            for kind in ('selectbox', 'checkbox', 'subheader', 'expander', 'plotly_chart', 'arrow_data_frame', 'json', 'markdown'):
+                self.assertEqual(len(a.get(kind)), len(b.get(kind)), (a.label, kind))
+            self.assertEqual([(s.label, s.options, s.value) for s in a.get('selectbox')],
+                             [(s.label, s.options, s.value) for s in b.get('selectbox')])
+            self.assertEqual([s.label for s in a.get('expander')], [s.label for s in b.get('expander')])
+            self.assertEqual([f.proto.spec for f in a.get('plotly_chart')],
+                             [f.proto.spec for f in b.get('plotly_chart')])
+            self.assertEqual([m.value for m in a.get('markdown')], [m.value for m in b.get('markdown')])
+        self.assertIn('Base completa do dataset', [w.label for w in embedded.tabs[0].get('expander')])
+        self.assertIn('Indicadores do Elemento', [w.value for w in embedded.tabs[1].get('subheader')])
 
     def test_missing_electrical_pair_preserves_commercial_views(self):
         app = self.app(zip_bytes(pacote(electric=False)+[('OpenTES_saidas_TSDQ/eletrico/result_baseline.csv', caso()[0])]))
         self.assertFalse(app.exception)
         self.assertEqual(app.metric[3].value, '0,12')
+        next(w for w in app.toggle if w.label.startswith('Consultar arquivos')).set_value(True).run()
         self.assertTrue(app.warning)
-        self.assertNotIn('Barra elétrica', [select.label for select in app.selectbox])
+        selecionar_area(app, 'Sistema elétrico')
+        self.assertNotIn('Cenário elétrico', [select.label for select in app.selectbox])
 
     def test_bad_electrical_hash_does_not_break_commercial_views(self):
         files = pacote()
         files = [(name, data+b'\n' if name.endswith('result_baseline.csv') else data) for name, data in files]
-        app = self.app(zip_bytes(files))
+        app = self.app(zip_bytes(files), area='Sistema elétrico')
         self.assertFalse(app.exception)
         self.assertTrue(app.error)
+        self.assertEqual(next(s.value for s in app.selectbox if s.label == 'Cenário elétrico'), 'Negociado')
+        selecionar_area(app, 'Mercado transativo')
+        self.assertFalse(app.error)
         self.assertEqual(app.metric[3].value, '0,12')
 
     def test_invalid_archive_has_no_stale_results(self):
@@ -206,13 +254,19 @@ with patch('streamlit.file_uploader', side_effect=uploaded):
     def test_zip_and_manual_modes_do_not_share_electrical_inputs(self):
         app = self.app(zip_bytes(pacote(electric=False)), manual_electric=True)
         self.assertFalse(app.exception)
-        self.assertNotIn('Barra elétrica', [select.label for select in app.selectbox])
+        self.assertNotIn('Cenário elétrico', [select.label for select in app.selectbox])
         app.radio[0].set_value('Arquivos avulsos').run()
+        selecionar_area(app, 'Sistema elétrico')
         self.assertFalse(app.exception)
-        self.assertIn('Barra elétrica', [select.label for select in app.selectbox])
+        self.assertIn('Cenário elétrico', [select.label for select in app.selectbox])
         app.radio[0].set_value('Pacote de resultados (.zip)').run()
         self.assertFalse(app.exception)
-        self.assertNotIn('Barra elétrica', [select.label for select in app.selectbox])
+        self.assertNotIn('Cenário elétrico', [select.label for select in app.selectbox])
+
+
+def selecionar_area(app, label):
+    area = next(w for w in app.radio if w.label == 'O que você quer analisar?')
+    return area.set_value(label).run() if area.value != label else app
 
 
 if __name__ == '__main__':
